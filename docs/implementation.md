@@ -152,9 +152,10 @@ This plan breaks the build into **10 sequential phases (Phases 0–9)** using **
 
 - **Goal:** Deploy the application on Render's free web service within the 512 MB RAM limit and verify live public access.
 - **Tasks:**
-  1. Ensure `chroma_db/` is committed or built cleanly during the Render build step so no heavy ingestion runs at request time.
-  2. Add `render.yaml` or configure Render Web Service start command:
-     `streamlit run app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true`
-  3. Set `GROQ_API_KEY` (and optional `GEMINI_API_KEY`) in Render's environment variables dashboard (never in Git).
-  4. Verify live public URL, memory usage under 512 MB, and `< 5s` warm response time across sample persona queries.
-- **Exit Criteria:** App is live on a public Render URL, runs within the 512 MB free-tier memory limit, and serves page-cited responses in under 5 seconds once warm.
+  1. Commit the pre-built `data/chroma/` vector store and `data/processed/` files to Git so the live Render app never rebuilds the index or runs PDF ingestion.
+  2. Keep `requirements.txt` slim (`fastembed`, `chromadb`, `groq`, `python-dotenv` — no PyTorch, no Streamlit) so installation and runtime stay well under 512 MB RAM.
+  3. Configure `server.py` to bind `0.0.0.0:$PORT` immediately on startup and lazy-load FastEmbed + ChromaDB on the first request (`@lru_cache`).
+  4. Add `render.yaml` with `buildCommand: pip install -r requirements.txt`, `startCommand: python server.py`, `healthCheckPath: /api/health`, and `plan: free`.
+  5. Set `GROQ_API_KEY` (secret) and model/session environment variables in Render's dashboard (never in Git).
+  6. Verify live public URL, memory usage under 512 MB, and `< 5s` warm response time across sample persona queries.
+- **Exit Criteria:** App is live on a public Render URL, binds `$PORT` immediately, uses committed `data/chroma/` as-is within the 512 MB limit, and serves page-cited responses in under 5 seconds once warm.

@@ -13,7 +13,6 @@ from dotenv import load_dotenv
 
 from src.generation.llm_client import explain_jargon, generate_answer, generate_impact_card
 from src.ingest.loader import BUDGET_YEAR_MAP
-from src.retrieval.retriever import get_collection, get_embedder
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
@@ -145,13 +144,10 @@ class ArthaHandler(BaseHTTPRequestHandler):
 
 
 def run_server() -> None:
-    """Warm-load embedder & ChromaDB and start the HTTP server."""
+    """Bind 0.0.0.0:$PORT immediately; load FastEmbed and ChromaDB lazily on first request."""
     port = int(os.getenv("PORT", "8000"))
-    logger.info("Warming FastEmbed ONNX model and ChromaDB collection...")
-    get_embedder()
-    get_collection()
     server = ThreadingHTTPServer(("0.0.0.0", port), ArthaHandler)
-    logger.info("ARTHA-LLM server listening on http://0.0.0.0:%d", port)
+    logger.info("ARTHA-LLM server listening immediately on http://0.0.0.0:%d", port)
     server.serve_forever()
 
 

@@ -8,8 +8,6 @@ import re
 from pathlib import Path
 from typing import Any
 
-import pymupdf
-
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
 
@@ -98,6 +96,8 @@ def load_and_clean_pdfs(
     output_path: Path = DEFAULT_OUTPUT_PATH,
 ) -> list[dict[str, Any]]:
     """Extract and clean all PDFs in `data_dir` and save to `output_path` (JSONL)."""
+    import pymupdf
+
     if not data_dir.exists() or not data_dir.is_dir():
         raise FileNotFoundError(f"Data directory not found: {data_dir}")
 
