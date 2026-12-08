@@ -12,7 +12,7 @@ services:
       - key: GROQ_MODEL
         value: openai/gpt-oss-20b
       - key: GROQ_FALLBACK_MODEL
-        value: llama-3.1-8b-instant
+        value: openai/gpt-oss-120b
       - key: LLM_TEMPERATURE
         value: "0.2"
       - key: LLM_MAX_TOKENS

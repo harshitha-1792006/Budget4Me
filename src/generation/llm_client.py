@@ -20,7 +20,7 @@ load_dotenv()
 logger = logging.getLogger(__name__)
 
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
-DEFAULT_FALLBACK_MODEL = "llama-3.1-8b-instant"
+DEFAULT_FALLBACK_MODEL = "openai/gpt-oss-120b"
 DEFAULT_TEMPERATURE = 0.2
 DEFAULT_MAX_TOKENS = 500
 NOT_FOUND_MESSAGE = "Not found in the budget documents"
@@ -38,13 +38,20 @@ def get_llm_config() -> dict[str, Any]:
 
 
 def _parse_json_response(raw_text: str) -> dict[str, Any]:
-    """Parse JSON from model output, stripping markdown fences if present."""
+    """Parse JSON from model output, stripping markdown fences or surrounding text."""
     cleaned = raw_text.strip()
     if cleaned.startswith("```"):
         cleaned = cleaned.strip("`")
         if cleaned.lower().startswith("json"):
             cleaned = cleaned[4:].strip()
-    data = json.loads(cleaned)
+    try:
+        data = json.loads(cleaned)
+    except json.JSONDecodeError:
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start == -1 or end == -1 or end <= start:
+            raise
+        data = json.loads(cleaned[start : end + 1])
     if isinstance(data.get("key_points"), list):
         data["key_points"] = data["key_points"][:5]
     return data
@@ -71,12 +78,16 @@ def _call_groq(
     last_exc: Exception | None = None
     for model_name in models_to_try:
         try:
+            is_reasoning = "gpt-oss" in model_name.lower()
             kwargs: dict[str, Any] = {
                 "model": model_name,
                 "messages": messages,
                 "temperature": config["temperature"],
-                "max_tokens": config["max_tokens"],
+                # Reasoning models spend tokens on internal CoT before outputting JSON.
+                "max_tokens": max(config["max_tokens"], 1200) if is_reasoning else config["max_tokens"],
             }
+            if is_reasoning:
+                kwargs["reasoning_effort"] = "low"
             if json_mode:
                 kwargs["response_format"] = {"type": "json_object"}
             resp = groq_client.chat.completions.create(**kwargs)
