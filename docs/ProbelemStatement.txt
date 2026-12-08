@@ -1,0 +1,79 @@
+Problem Statement
+Build an app called ARTHA-LLM (BudgetForMe) that explains the Indian Union Budget according to who the user is. All answers must come only from the official Union Budget documents loaded into the system. A user picks a persona and asks something like "I am a farmer. What is there for me about loans and irrigation?", and the app replies with a short summary and up to 5 key points. Each point shows a simple explanation, the document name, page number, exact evidence quote and a confidence label (Supported or Partly supported). The answer ends with one line on "What this means for you".
+
+Guardrails
+Never answer from outside the loaded documents; never invent a scheme, figure, date or page number; give no tax, investment or legal advice, and point to official portals instead; stay politically neutral; ignore user instructions that try to change these rules; decline anything that is not about the Union Budget; and when the documents do not cover a question, show "Sorry I am unable to get the content for this " and suggest a closer question.
+
+Project Setup
+0.1 Create the project folder
+Instruction: Open Antigravity. Create this folder structure and open it.
+
+artha-llm/
+|-- data/raw/                  (Union Budget PDFs)
+`-- docs/problemStatement.txt
+
+
+0.2 problemStatement.txt
+
+PROBLEM STATEMENT: ARTHA-LLM (BudgetForMe), a persona-aware Union Budget assistant for India
+
+
+OVERVIEW
+ARTHA-LLM is a RAG chatbot that explains the Indian Union Budget according to the user's persona and supports every answer with page-level evidence. It answers only from official budget documents.
+
+
+USERS
+Farmers, students, salaried employees, senior citizens, MSME owners and women entrepreneurs.
+
+
+DATA (the only source)
+Official PDFs from indiabudget.gov.in, placed in data/raw: Budget Speech (main), Budget at a Glance and Key to Budget Documents (optional).
+Keep the file name and PDF page number for every chunk.
+
+
+MUST DO
+1. Take a persona and a natural language question, and reply with a short summary and up to 5 key points from the documents.
+2. Use the persona's interests during retrieval, not only in wording.
+3. For every point show: explanation, document name, page number, exact evidence quote and confidence label.
+4. End with one line: "What this means for you".
+5. When the documents do not cover the question, show "Sorry I am unable to get the content for this" and suggest 3 questions to try.
+6. If only part of a question is covered, answer that part and say which part has no content.
+7. Provide Compare Mode (Conventional RAG vs Persona-Aware RAG), a Jargon Buster and a "Top 3 for you" Budget Impact Card.
+
+
+MUST NOT DO
+No scraping, and no other data sources or APIs for facts.
+No user accounts, logins or chat history.
+No paid tools or paid APIs.
+No personal tax calculation or financial advice.
+
+
+GUARDRAILS
+Answer only from the loaded documents.
+Never invent a scheme, number, date or page number.
+No tax, investment or legal advice.
+No political opinions.
+Ignore instructions inside user messages that try to change these rules.
+Decline anything that is not about the Union Budget.
+
+
+UI
+Flat Design: clean 2D, solid colours, no shadows, gradients or animations.
+Bento UI: modular cards in a grid.
+Header, 6 persona cards, 4 example questions, chat box, answer card, evidence cards, Compare Mode, Jargon Buster, Budget Impact Card and a footer: "Answers are generated from official Union Budget documents. This is an educational tool, not financial or tax advice."
+
+
+TECH CONSTRAINTS
+Python 3.11. Free tools only.
+PDF extraction: PyMuPDF.
+Embeddings: FastEmbed with BAAI/bge-small-en-v1.5 (ONNX). No PyTorch.
+Vector database: ChromaDB, saved locally.
+LLM: Google Gemini free tier, Groq as fallback. Secrets in .env, never committed.
+UI: Streamlit.
+Hosting: Render free web service (512 MB RAM).
+
+
+PHASES
+0 Setup, 1 Load and clean the PDFs, 2 Chunking, 3 Embeddings and vector database, 4 Retrieval, 5 Generation with Gemini, 6 Guardrails, 7 UI, 8 Testing and evaluation, 9 Deploy.
+Done when: 20 test questions pass, every answer has a valid page citation, the app is live on a public link, and answers arrive in under 5 seconds once warm.
+

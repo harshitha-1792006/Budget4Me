@@ -1,0 +1,1158 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ARTHA-LLM (BudgetForMe) — Budget Comparison &amp; Analytics Dashboard</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+    globalThis.tailwind = globalThis.tailwind || {};
+    globalThis.tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            'canvas': '#F6F7F9',
+            'surface': '#FFFFFF',
+            'on-surface': '#0F172A',
+            'on-surface-muted': '#475569',
+            'surface-inset': '#F8FAFC',
+            'on-surface-inset': '#0F172A',
+            'border': '#E2E8F0',
+            'primary': '#1D4ED8',
+            'on-primary': '#FFFFFF',
+            'primary-container': '#EFF6FF',
+            'on-primary-container': '#1D4ED8',
+            'supported': '#DCFCE7',
+            'on-supported': '#15803D',
+            'partly-supported': '#FEF3C7',
+            'on-partly-supported': '#B45309',
+          },
+          borderRadius: {
+            'sm': '8px',
+            'DEFAULT': '10px',
+            'md': '12px',
+            'full': '9999px',
+          },
+          spacing: {
+            'gutter-xs': '4px',
+            'gutter-sm': '8px',
+            'gutter-md': '12px',
+            'gutter-lg': '16px',
+            'gutter-xl': '24px',
+            'section': '24px',
+            'page-margin': '24px',
+          },
+          fontFamily: {
+            'headline': ['"Schibsted Grotesk"', 'sans-serif'],
+            'body': ['"Lato"', 'sans-serif'],
+            'label': ['"Schibsted Grotesk"', 'sans-serif'],
+            'mono': ['"Source Code Pro"', 'monospace'],
+          },
+          fontSize: {
+            'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.3px', fontWeight: '700' }],
+            'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.2px', fontWeight: '700' }],
+            'headline-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+            'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+            'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+            'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0px', fontWeight: '400' }],
+            'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+            'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+            'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '600' }],
+            'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+          },
+          transitionDuration: {
+            'state-change': '0ms',
+          },
+          transitionDelay: {
+            'state-change': '0ms',
+          },
+          transitionTimingFunction: {
+            'state-change': 'linear',
+          },
+        },
+      },
+    };
+    if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+  </script>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@500;600;700&amp;family=Lato:wght@400;700&amp;family=Source+Code+Pro:wght@500&amp;display=swap"
+    rel="stylesheet">
+  <link
+    href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block"
+    rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+
+    *,
+    *::before,
+    *::after {
+      transition: none !important;
+      animation: none !important;
+    }
+  </style>
+</head>
+
+<body class="bg-canvas text-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- TOP HEADER BAR -->
+    <header class="w-full bg-surface border-b border-border">
+      <div
+        class="max-w-[1360px] mx-auto px-gutter-lg lg:px-page-margin py-gutter-lg flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-md">
+        <div class="flex flex-col gap-gutter-xs">
+          <div class="flex items-center gap-gutter-sm">
+            <span class="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-primary text-on-primary">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">account_balance</span>
+            </span>
+            <h1 class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">ARTHA-LLM
+              (BudgetForMe)</h1>
+          </div>
+          <p class="font-body text-body-md text-on-surface-muted" data-design-text-token="body-md">
+            Explain the Indian Union Budget for who you are — backed by official page-level evidence.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-gutter-md">
+          <!-- Screen Navigation Tabs -->
+          <nav aria-label="Primary sections"
+            class="inline-flex items-center p-1 rounded-full bg-surface-inset border border-border gap-1">
+            <button type="button" data-nav-tab="assistant" aria-current="page"
+              class="nav-tab-btn inline-flex items-center gap-1.5 px-gutter-md py-1.5 rounded-full bg-primary text-on-primary font-headline text-label-md cursor-pointer">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">forum</span>
+              <span data-design-text-token="label-md">Budget Assistant</span>
+            </button>
+            <button type="button" data-nav-tab="analytics"
+              class="nav-tab-btn inline-flex items-center gap-1.5 px-gutter-md py-1.5 rounded-full font-headline text-label-md text-on-surface-muted hover:text-primary cursor-pointer">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">analytics</span>
+              <span data-design-text-token="label-md">Comparison &amp; Analytics</span>
+            </button>
+            <button type="button" data-nav-tab="library"
+              class="nav-tab-btn inline-flex items-center gap-1.5 px-gutter-md py-1.5 rounded-full font-headline text-label-md text-on-surface-muted hover:text-primary cursor-pointer">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">library_books</span>
+              <span data-design-text-token="label-md">Document Library</span>
+            </button>
+          </nav>
+
+          <!-- Subtle Status Pill -->
+          <span data-component-id="badge-corpus" data-component-type="badge" data-component-variant="status"
+            class="inline-flex items-center gap-1.5 px-gutter-md py-gutter-sm rounded-full bg-surface-inset border border-border font-mono text-mono-sm text-on-surface-muted">
+            <span class="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">verified</span>
+            <span data-design-text-token="mono-sm">Official Budget PDFs (2020–26)</span>
+          </span>
+        </div>
+      </div>
+    </header>
+
+    <!-- MAIN BENTO WORKSPACE -->
+    <main
+      class="flex-1 w-full max-w-[1360px] mx-auto px-gutter-lg lg:px-page-margin py-section flex flex-col gap-section">
+
+      <!-- TAB 1: BUDGET ASSISTANT (DEFAULT) -->
+      <div id="tab-assistant" class="flex flex-col gap-section">
+
+        <!-- BENTO ROW 1: 6 PERSONA CARDS -->
+        <section aria-label="Select your persona">
+          <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-gutter-md">
+            <button type="button" data-assistant-persona="Farmer"
+              class="assistant-persona-card bg-primary-container border border-primary rounded-md p-gutter-lg flex flex-col items-start gap-gutter-xs text-left cursor-pointer">
+              <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">agriculture</span>
+              <span class="font-headline text-headline-sm text-primary">Farmers</span>
+              <span class="font-body text-body-sm text-on-surface-muted">Loans, KCC, irrigation</span>
+            </button>
+            <button type="button" data-assistant-persona="Student"
+              class="assistant-persona-card bg-surface border border-border rounded-md p-gutter-lg flex flex-col items-start gap-gutter-xs text-left cursor-pointer hover:border-primary">
+              <span class="material-symbols-outlined text-[20px] text-on-surface-muted" aria-hidden="true">school</span>
+              <span class="font-headline text-headline-sm text-on-surface">Students</span>
+              <span class="font-body text-body-sm text-on-surface-muted">Skills, loans, AI hubs</span>
+            </button>
+            <button type="button" data-assistant-persona="Salaried Employee"
+              class="assistant-persona-card bg-surface border border-border rounded-md p-gutter-lg flex flex-col items-start gap-gutter-xs text-left cursor-pointer hover:border-primary">
+              <span class="material-symbols-outlined text-[20px] text-on-surface-muted" aria-hidden="true">work</span>
+              <span class="font-headline text-headline-sm text-on-surface">Salaried</span>
+              <span class="font-body text-body-sm text-on-surface-muted">Tax slabs, rebate, NPS</span>
+            </button>
+            <button type="button" data-assistant-persona="Senior Citizen"
+              class="assistant-persona-card bg-surface border border-border rounded-md p-gutter-lg flex flex-col items-start gap-gutter-xs text-left cursor-pointer hover:border-primary">
+              <span class="material-symbols-outlined text-[20px] text-on-surface-muted" aria-hidden="true">elderly</span>
+              <span class="font-headline text-headline-sm text-on-surface">Senior Citizens</span>
+              <span class="font-body text-body-sm text-on-surface-muted">TDS, pension, health</span>
+            </button>
+            <button type="button" data-assistant-persona="MSME Owner"
+              class="assistant-persona-card bg-surface border border-border rounded-md p-gutter-lg flex flex-col items-start gap-gutter-xs text-left cursor-pointer hover:border-primary">
+              <span class="material-symbols-outlined text-[20px] text-on-surface-muted" aria-hidden="true">storefront</span>
+              <span class="font-headline text-headline-sm text-on-surface">MSME Owners</span>
+              <span class="font-body text-body-sm text-on-surface-muted">Credit cover, Mudra</span>
+            </button>
+            <button type="button" data-assistant-persona="Women Entrepreneur"
+              class="assistant-persona-card bg-surface border border-border rounded-md p-gutter-lg flex flex-col items-start gap-gutter-xs text-left cursor-pointer hover:border-primary">
+              <span class="material-symbols-outlined text-[20px] text-on-surface-muted" aria-hidden="true">diversity_3</span>
+              <span class="font-headline text-headline-sm text-on-surface">Women Founders</span>
+              <span class="font-body text-body-sm text-on-surface-muted">SHGs, term loans</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- BENTO ROW 2: SEARCH BOX + COMPARE MODE + 4 EXAMPLE QUESTIONS -->
+        <section aria-label="Ask ARTHA-LLM">
+          <div class="bg-surface border border-border rounded-md p-gutter-xl flex flex-col gap-gutter-md">
+            <form id="ask-form" class="flex flex-col sm:flex-row gap-gutter-md">
+              <input id="ask-input" type="text" maxlength="600"
+                placeholder="Ask anything about the Indian Union Budget (e.g., loans, irrigation, income tax, MSME credit)..."
+                class="flex-1 px-gutter-lg py-gutter-md rounded-sm bg-surface-inset border border-border font-body text-body-md text-on-surface focus:outline-none focus:border-primary" />
+              <label class="inline-flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-sm bg-surface-inset border border-border font-headline text-label-md text-on-surface cursor-pointer shrink-0">
+                <input id="compare-mode-toggle" type="checkbox" class="rounded border-border text-primary focus:ring-primary" />
+                <span>Compare Mode</span>
+              </label>
+              <button id="ask-submit-btn" type="submit"
+                class="px-gutter-xl py-gutter-md rounded-sm bg-primary text-on-primary font-headline text-label-lg cursor-pointer shrink-0">
+                Ask ARTHA-LLM
+              </button>
+            </form>
+
+            <div class="flex flex-wrap items-center gap-gutter-sm">
+              <span class="font-headline text-label-sm uppercase tracking-wider text-on-surface-muted">Try an example:</span>
+              <button type="button" data-example-persona="Farmer"
+                data-example-query="What is there for farmers about loans and irrigation in 2025-26?"
+                class="example-q-btn px-gutter-md py-1 rounded-full bg-surface-inset border border-border font-body text-body-sm text-on-surface hover:border-primary hover:text-primary cursor-pointer">
+                Farmer: loans &amp; irrigation (2025-26)
+              </button>
+              <button type="button" data-example-persona="Salaried Employee"
+                data-example-query="What income tax relief is there for salaried employees?"
+                class="example-q-btn px-gutter-md py-1 rounded-full bg-surface-inset border border-border font-body text-body-sm text-on-surface hover:border-primary hover:text-primary cursor-pointer">
+                Salaried: income tax relief
+              </button>
+              <button type="button" data-example-persona="Student"
+                data-example-query="What education loans or skilling schemes are announced for students?"
+                class="example-q-btn px-gutter-md py-1 rounded-full bg-surface-inset border border-border font-body text-body-sm text-on-surface hover:border-primary hover:text-primary cursor-pointer">
+                Student: education &amp; skilling
+              </button>
+              <button type="button" data-example-persona="MSME Owner"
+                data-example-query="What credit guarantee or Mudra loan limits are announced for MSMEs?"
+                class="example-q-btn px-gutter-md py-1 rounded-full bg-surface-inset border border-border font-body text-body-sm text-on-surface hover:border-primary hover:text-primary cursor-pointer">
+                MSME: credit guarantee &amp; Mudra
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- BENTO ROW 3: ANSWER & EVIDENCE (LEFT 8) + TOP 3 & JARGON BUSTER (RIGHT 4) -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
+
+          <!-- LEFT 8 COLUMNS -->
+          <div class="lg:col-span-8 flex flex-col gap-gutter-lg">
+
+            <!-- Answer Card -->
+            <article id="answer-card" data-component-type="card"
+              class="bg-surface border border-border rounded-md p-gutter-xl flex flex-col gap-gutter-md">
+              <div class="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-border pb-gutter-md">
+                <div class="flex items-center gap-gutter-sm">
+                  <span class="font-headline text-label-sm uppercase tracking-wider text-on-surface-muted">ANSWER CARD</span>
+                  <span id="answer-persona-pill"
+                    class="px-2.5 py-0.5 rounded-full bg-primary-container text-primary font-headline text-label-md">Farmer</span>
+                </div>
+                <span id="answer-status-pill"
+                  class="px-2.5 py-0.5 rounded-full bg-supported text-on-supported font-headline text-label-md">Ready</span>
+              </div>
+
+              <p id="answer-summary" class="font-body text-body-lg text-on-surface">
+                Select a persona above and ask a Union Budget question, or click one of the 4 example questions to view page-cited evidence.
+              </p>
+
+              <div id="answer-missing-box" class="hidden bg-partly-supported border border-border rounded-sm p-gutter-md">
+                <p class="font-headline text-label-md text-on-partly-supported">Uncovered part:</p>
+                <p id="answer-missing-text" class="font-body text-body-sm text-on-surface"></p>
+              </div>
+
+              <div id="answer-suggestions-box" class="hidden flex flex-col gap-gutter-sm">
+                <p class="font-headline text-label-md text-on-surface-muted">Try one of these closer questions:</p>
+                <div id="answer-suggestions-list" class="flex flex-wrap gap-gutter-sm"></div>
+              </div>
+
+              <div id="what-this-means-box" class="hidden bg-primary-container border-l-4 border-primary rounded-sm p-gutter-md">
+                <span class="font-headline text-label-md text-primary">What this means for you: </span>
+                <span id="what-this-means-text" class="font-body text-body-md text-on-surface"></span>
+              </div>
+            </article>
+
+            <!-- Evidence Cards Container -->
+            <div id="evidence-section" class="flex flex-col gap-gutter-md">
+              <div class="flex items-center justify-between">
+                <h2 class="font-headline text-headline-md text-on-surface">Evidence Cards</h2>
+                <span id="evidence-count-pill"
+                  class="px-2.5 py-0.5 rounded-full bg-surface border border-border font-mono text-mono-sm text-on-surface-muted">0 Citations</span>
+              </div>
+              <div id="evidence-cards-container" class="flex flex-col gap-gutter-md"></div>
+            </div>
+
+            <!-- Compare Mode Panel -->
+            <article id="compare-panel" class="hidden bg-surface border border-border rounded-md p-gutter-xl flex flex-col gap-gutter-md">
+              <div class="border-b border-border pb-gutter-md flex items-center justify-between">
+                <h2 class="font-headline text-headline-md text-on-surface">Compare Mode: Conventional RAG vs. Persona-Aware RAG</h2>
+                <span class="px-2.5 py-0.5 rounded-full bg-primary-container text-primary font-headline text-label-md">Side-by-Side</span>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
+                <div class="bg-surface-inset border border-border rounded-sm p-gutter-md flex flex-col gap-gutter-sm">
+                  <span class="font-headline text-label-lg text-on-surface">Conventional RAG (Raw Query)</span>
+                  <p id="compare-conv-summary" class="font-body text-body-sm text-on-surface-muted"></p>
+                  <p id="compare-conv-cites" class="font-mono text-mono-sm text-on-surface"></p>
+                </div>
+                <div class="bg-primary-container border border-primary rounded-sm p-gutter-md flex flex-col gap-gutter-sm">
+                  <span class="font-headline text-label-lg text-primary">Persona-Aware RAG</span>
+                  <p id="compare-persona-summary" class="font-body text-body-sm text-on-surface"></p>
+                  <p id="compare-persona-cites" class="font-mono text-mono-sm text-primary"></p>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <!-- RIGHT 4 COLUMNS -->
+          <div class="lg:col-span-4 flex flex-col gap-gutter-lg">
+
+            <!-- Top 3 for you Card -->
+            <article id="impact-card" class="bg-surface border border-border rounded-md p-gutter-xl flex flex-col gap-gutter-md">
+              <div class="flex items-center justify-between border-b border-border pb-gutter-md">
+                <div>
+                  <h2 class="font-headline text-headline-md text-on-surface">Top 3 for you</h2>
+                  <p id="impact-persona-sub" class="font-body text-body-sm text-on-surface-muted">Persona: Farmer</p>
+                </div>
+                <button id="load-impact-btn" type="button"
+                  class="px-gutter-md py-1 rounded-sm bg-primary-container border border-primary font-headline text-label-md text-primary cursor-pointer">
+                  Load Top 3
+                </button>
+              </div>
+              <div id="impact-list" class="flex flex-col gap-gutter-sm">
+                <p class="font-body text-body-sm text-on-surface-muted">Click "Load Top 3" to fetch the top 3 Budget 2025-26 highlights for your selected persona.</p>
+              </div>
+            </article>
+
+            <!-- Jargon Buster Card -->
+            <article id="jargon-card" class="bg-surface border border-border rounded-md p-gutter-xl flex flex-col gap-gutter-md">
+              <div class="border-b border-border pb-gutter-md">
+                <h2 class="font-headline text-headline-md text-on-surface">Jargon Buster</h2>
+                <p class="font-body text-body-sm text-on-surface-muted">Plain-language terms from official Budget PDFs</p>
+              </div>
+              <form id="jargon-form" class="flex gap-gutter-sm">
+                <input id="jargon-input" type="text" placeholder="e.g., KCC, Standard Deduction..."
+                  class="flex-1 px-gutter-md py-1.5 rounded-sm bg-surface-inset border border-border font-body text-body-sm text-on-surface focus:outline-none focus:border-primary" />
+                <button type="submit"
+                  class="px-gutter-md py-1.5 rounded-sm bg-primary text-on-primary font-headline text-label-md cursor-pointer">
+                  Explain
+                </button>
+              </form>
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" data-jargon-term="KCC" class="jargon-pill px-2.5 py-0.5 rounded-full bg-surface-inset border border-border font-mono text-mono-sm text-on-surface-muted hover:text-primary cursor-pointer">KCC</button>
+                <button type="button" data-jargon-term="Modified Interest Subvention" class="jargon-pill px-2.5 py-0.5 rounded-full bg-surface-inset border border-border font-mono text-mono-sm text-on-surface-muted hover:text-primary cursor-pointer">Interest Subvention</button>
+                <button type="button" data-jargon-term="Standard Deduction" class="jargon-pill px-2.5 py-0.5 rounded-full bg-surface-inset border border-border font-mono text-mono-sm text-on-surface-muted hover:text-primary cursor-pointer">Standard Deduction</button>
+                <button type="button" data-jargon-term="TReDS" class="jargon-pill px-2.5 py-0.5 rounded-full bg-surface-inset border border-border font-mono text-mono-sm text-on-surface-muted hover:text-primary cursor-pointer">TReDS</button>
+              </div>
+              <div id="jargon-result" class="bg-surface-inset border border-border rounded-sm p-gutter-md font-body text-body-sm text-on-surface-muted">
+                Pick a term above or type your own to get a cited definition.
+              </div>
+            </article>
+
+          </div>
+        </section>
+      </div>
+
+      <!-- TAB 2: COMPARISON & ANALYTICS (PRESERVED STITCH VIEW) -->
+      <div id="tab-analytics" class="hidden flex flex-col gap-section">
+
+      <!-- BENTO FILTER BAR: PERSONA & FISCAL YEAR COMPARISON -->
+      <section aria-label="Comparison filters">
+        <div data-component-id="card-analytics-filters" data-component-type="card" data-component-variant="outlined"
+          class="bg-surface border border-border rounded-md p-gutter-lg flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-md">
+          <div class="flex flex-wrap items-center gap-gutter-sm">
+            <span class="font-headline text-label-md text-on-surface-muted mr-1"
+              data-design-text-token="label-md">Persona Lens:</span>
+            <button type="button" data-filter-persona="all"
+              class="filter-persona-btn px-gutter-md py-1.5 rounded-full bg-primary-container border border-primary font-headline text-label-md text-primary cursor-pointer"
+              data-design-text-token="label-md">All Personas</button>
+            <button type="button" data-filter-persona="farmers"
+              class="filter-persona-btn px-gutter-md py-1.5 rounded-full bg-surface-inset border border-border font-headline text-label-md text-on-surface-muted cursor-pointer hover:border-primary hover:text-primary"
+              data-design-text-token="label-md">Farmers</button>
+            <button type="button" data-filter-persona="students"
+              class="filter-persona-btn px-gutter-md py-1.5 rounded-full bg-surface-inset border border-border font-headline text-label-md text-on-surface-muted cursor-pointer hover:border-primary hover:text-primary"
+              data-design-text-token="label-md">Students</button>
+            <button type="button" data-filter-persona="salaried"
+              class="filter-persona-btn px-gutter-md py-1.5 rounded-full bg-surface-inset border border-border font-headline text-label-md text-on-surface-muted cursor-pointer hover:border-primary hover:text-primary"
+              data-design-text-token="label-md">Salaried</button>
+            <button type="button" data-filter-persona="seniors"
+              class="filter-persona-btn px-gutter-md py-1.5 rounded-full bg-surface-inset border border-border font-headline text-label-md text-on-surface-muted cursor-pointer hover:border-primary hover:text-primary"
+              data-design-text-token="label-md">Senior Citizens</button>
+            <button type="button" data-filter-persona="msme"
+              class="filter-persona-btn px-gutter-md py-1.5 rounded-full bg-surface-inset border border-border font-headline text-label-md text-on-surface-muted cursor-pointer hover:border-primary hover:text-primary"
+              data-design-text-token="label-md">MSME Owners</button>
+            <button type="button" data-filter-persona="women"
+              class="filter-persona-btn px-gutter-md py-1.5 rounded-full bg-surface-inset border border-border font-headline text-label-md text-on-surface-muted cursor-pointer hover:border-primary hover:text-primary"
+              data-design-text-token="label-md">Women Founders</button>
+          </div>
+
+          <div class="flex items-center gap-gutter-sm shrink-0">
+            <label for="fy-compare-select" class="font-headline text-label-md text-on-surface-muted"
+              data-design-text-token="label-md">Compare:</label>
+            <select id="fy-compare-select"
+              class="px-gutter-md py-1.5 rounded-sm bg-surface-inset border border-border font-headline text-label-md text-on-surface focus:outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary">
+              <option value="24-25-vs-25-26">FY 2024-25 vs. FY 2025-26</option>
+              <option value="23-24-vs-25-26">FY 2023-24 vs. FY 2025-26</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <!-- BENTO ROW 1: 4 KPI SUMMARY CARDS -->
+      <section aria-label="Key budget metrics">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-lg items-stretch">
+          <!-- KPI 1 -->
+          <article data-component-id="card-kpi-outlay" data-component-type="card" data-component-variant="outlined"
+            class="bg-surface border border-border rounded-md p-gutter-lg flex flex-col justify-between gap-gutter-sm h-full">
+            <div class="flex items-center justify-between">
+              <span class="font-headline text-label-sm uppercase tracking-wider text-on-surface-muted"
+                data-design-text-token="label-sm">TRACKED SECTOR OUTLAY</span>
+              <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">payments</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-gutter-sm">
+              <span id="kpi-outlay-value"
+                class="font-headline text-headline-lg text-on-surface tabular-nums whitespace-nowrap"
+                data-design-text-token="headline-lg">₹16.42L Cr</span>
+              <span id="kpi-outlay-delta"
+                class="px-2 py-0.5 rounded-full bg-supported text-on-supported font-headline text-label-md tabular-nums whitespace-nowrap"
+                data-design-text-token="label-md">+12.6% YoY</span>
+            </div>
+            <p id="kpi-outlay-sub" class="font-body text-body-sm text-on-surface-muted"
+              data-design-text-token="body-sm">Combined Union Budget allocation across 6 citizen personas</p>
+          </article>
+
+          <!-- KPI 2 -->
+          <article data-component-id="card-kpi-citations" data-component-type="card" data-component-variant="outlined"
+            class="bg-surface border border-border rounded-md p-gutter-lg flex flex-col justify-between gap-gutter-sm h-full">
+            <div class="flex items-center justify-between">
+              <span class="font-headline text-label-sm uppercase tracking-wider text-on-surface-muted"
+                data-design-text-token="label-sm">VERIFIED PDF CITATIONS</span>
+              <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">description</span>
+            </div>
+            <div class="flex items-baseline gap-gutter-sm">
+              <span id="kpi-citations-value" class="font-headline text-headline-lg text-on-surface tabular-nums"
+                data-design-text-token="headline-lg">184 Pages</span>
+              <span
+                class="px-2 py-0.5 rounded-sm bg-surface-inset border border-border font-mono text-mono-sm text-on-surface-muted"
+                data-design-text-token="mono-sm">2020–26</span>
+            </div>
+            <p id="kpi-citations-sub" class="font-body text-body-sm text-on-surface-muted"
+              data-design-text-token="body-sm">Page-anchored budget clauses indexed for evidence retrieval</p>
+          </article>
+
+          <!-- KPI 3 -->
+          <article data-component-id="card-kpi-support" data-component-type="card" data-component-variant="outlined"
+            class="bg-surface border border-border rounded-md p-gutter-lg flex flex-col justify-between gap-gutter-sm h-full">
+            <div class="flex items-center justify-between">
+              <span class="font-headline text-label-sm uppercase tracking-wider text-on-surface-muted"
+                data-design-text-token="label-sm">EVIDENCE SUPPORT RATE</span>
+              <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">fact_check</span>
+            </div>
+            <div class="flex items-baseline gap-gutter-sm">
+              <span id="kpi-support-value" class="font-headline text-headline-lg text-on-surface tabular-nums"
+                data-design-text-token="headline-lg">88.4%</span>
+              <span class="px-2 py-0.5 rounded-full bg-supported text-on-supported font-headline text-label-md"
+                data-design-text-token="label-md">Supported</span>
+            </div>
+            <p id="kpi-support-sub" class="font-body text-body-sm text-on-surface-muted"
+              data-design-text-token="body-sm">Direct verbatim support vs. 11.6% partly supported clauses</p>
+          </article>
+
+          <!-- KPI 4 -->
+          <article data-component-id="card-kpi-highlight" data-component-type="card" data-component-variant="outlined"
+            class="bg-surface border border-border rounded-md p-gutter-lg flex flex-col justify-between gap-gutter-sm h-full">
+            <div class="flex items-center justify-between">
+              <span class="font-headline text-label-sm uppercase tracking-wider text-on-surface-muted"
+                data-design-text-token="label-sm">PERSONA-AWARE GAIN</span>
+              <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">trending_up</span>
+            </div>
+            <div class="flex items-baseline gap-gutter-sm">
+              <span id="kpi-gain-value" class="font-headline text-headline-lg text-primary tabular-nums"
+                data-design-text-token="headline-lg">+34.2%</span>
+              <span class="px-2 py-0.5 rounded-full bg-primary-container text-primary font-headline text-label-md"
+                data-design-text-token="label-md">Relevance</span>
+            </div>
+            <p id="kpi-gain-sub" class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">
+              Higher persona-actionable precision over conventional RAG</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- BENTO ROW 2: 12-COLUMN ASYMMETRIC ANALYTICS GRID -->
+      <section class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-stretch">
+
+        <!-- LEFT 7 COLUMNS: YoY ALLOCATION & CEILING COMPARISON CHART -->
+        <article data-component-id="card-yoy-chart" data-component-type="card" data-component-variant="outlined"
+          class="lg:col-span-7 bg-surface border border-border rounded-md p-gutter-xl flex flex-col justify-between gap-gutter-lg h-full">
+          <div class="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-border pb-gutter-md">
+            <div>
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">
+                Year-over-Year Allocation &amp; Threshold Shifts</h2>
+              <p id="chart-subtitle" class="font-body text-body-sm text-on-surface-muted"
+                data-design-text-token="body-sm">Comparison of major citizen-facing allocations (₹ Crore / Thresholds)
+              </p>
+            </div>
+            <div class="flex items-center gap-gutter-md">
+              <span class="inline-flex items-center gap-1.5 font-headline text-label-md text-on-surface-muted"
+                data-design-text-token="label-md">
+                <span class="w-3 h-3 rounded-sm bg-border inline-block"></span>
+                <span id="legend-prev-fy">FY 2024-25</span>
+              </span>
+              <span class="inline-flex items-center gap-1.5 font-headline text-label-md text-on-surface"
+                data-design-text-token="label-md">
+                <span class="w-3 h-3 rounded-sm bg-primary inline-block"></span>
+                <span>FY 2025-26</span>
+              </span>
+            </div>
+          </div>
+
+          <div id="yoy-bars-container" class="flex flex-col gap-gutter-lg">
+            <!-- Populated by JS -->
+          </div>
+        </article>
+
+        <!-- RIGHT 5 COLUMNS: RAG EVALUATION & CONFIDENCE BREAKDOWN -->
+        <article data-component-id="card-rag-eval" data-component-type="card" data-component-variant="outlined"
+          class="lg:col-span-5 bg-surface border border-border rounded-md p-gutter-xl flex flex-col justify-between gap-gutter-lg h-full">
+          <div class="border-b border-border pb-gutter-md">
+            <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Conventional
+              vs. Persona-Aware RAG</h2>
+            <p class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Retrieval quality
+              across 2020–26 Union Budget benchmarks</p>
+          </div>
+
+          <div class="flex flex-col gap-gutter-md">
+            <!-- Metric 1 -->
+            <div class="bg-surface-inset border border-border rounded-sm p-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between">
+                <span class="font-headline text-label-lg text-on-surface" data-design-text-token="label-lg">Persona
+                  Relevance Score</span>
+                <span class="font-mono text-mono-sm text-primary tabular-nums" data-design-text-token="mono-sm">92% vs.
+                  58%</span>
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <div class="w-full h-2.5 rounded-full bg-border overflow-hidden">
+                  <div class="h-full bg-primary rounded-full" style="width: 92%"></div>
+                </div>
+                <div class="w-full h-2 rounded-full bg-border overflow-hidden">
+                  <div class="h-full bg-on-surface-muted rounded-full" style="width: 58%"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Metric 2 -->
+            <div class="bg-surface-inset border border-border rounded-sm p-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between">
+                <span class="font-headline text-label-lg text-on-surface" data-design-text-token="label-lg">Page-Level
+                  Citation Accuracy</span>
+                <span class="font-mono text-mono-sm text-primary tabular-nums" data-design-text-token="mono-sm">96% vs.
+                  74%</span>
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <div class="w-full h-2.5 rounded-full bg-border overflow-hidden">
+                  <div class="h-full bg-primary rounded-full" style="width: 96%"></div>
+                </div>
+                <div class="w-full h-2 rounded-full bg-border overflow-hidden">
+                  <div class="h-full bg-on-surface-muted rounded-full" style="width: 74%"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Metric 3 -->
+            <div class="bg-surface-inset border border-border rounded-sm p-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between">
+                <span class="font-headline text-label-lg text-on-surface"
+                  data-design-text-token="label-lg">Zero-Hallucination Grounding</span>
+                <span class="font-mono text-mono-sm text-primary tabular-nums" data-design-text-token="mono-sm">94% vs.
+                  79%</span>
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <div class="w-full h-2.5 rounded-full bg-border overflow-hidden">
+                  <div class="h-full bg-primary rounded-full" style="width: 94%"></div>
+                </div>
+                <div class="w-full h-2 rounded-full bg-border overflow-hidden">
+                  <div class="h-full bg-on-surface-muted rounded-full" style="width: 79%"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div
+            class="flex items-center justify-between pt-gutter-sm border-t border-border font-body text-body-sm text-on-surface-muted">
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-primary inline-block"></span>
+              <span>Persona-Aware RAG</span>
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-on-surface-muted inline-block"></span>
+              <span>Conventional RAG</span>
+            </span>
+          </div>
+        </article>
+      </section>
+
+      <!-- BENTO ROW 3: SCHEME-BY-SCHEME COMPARISON TABLE -->
+      <section aria-label="Detailed scheme comparison">
+        <article data-component-id="card-scheme-table" data-component-type="card" data-component-variant="outlined"
+          class="bg-surface border border-border rounded-md overflow-hidden">
+          <div
+            class="px-gutter-xl py-gutter-lg border-b border-border flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div>
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Policy
+                &amp; Scheme Comparison Matrix</h2>
+              <p class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Verified fiscal
+                shifts mapped to official PDF page citations</p>
+            </div>
+            <span id="table-count-pill"
+              class="px-2.5 py-0.5 rounded-full bg-surface-inset border border-border font-mono text-mono-sm text-on-surface-muted"
+              data-design-text-token="mono-sm">6 Provisions</span>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-surface-inset border-b border-border">
+                  <th class="px-gutter-xl py-gutter-md font-headline text-label-md text-on-surface-muted"
+                    data-design-text-token="label-md">Scheme / Policy Provision</th>
+                  <th class="px-gutter-lg py-gutter-md font-headline text-label-md text-on-surface-muted"
+                    data-design-text-token="label-md">Persona</th>
+                  <th id="th-prev-fy"
+                    class="px-gutter-lg py-gutter-md font-headline text-label-md text-on-surface-muted"
+                    data-design-text-token="label-md">FY 2024-25</th>
+                  <th class="px-gutter-lg py-gutter-md font-headline text-label-md text-on-surface-muted"
+                    data-design-text-token="label-md">FY 2025-26</th>
+                  <th class="px-gutter-lg py-gutter-md font-headline text-label-md text-on-surface-muted"
+                    data-design-text-token="label-md">Change</th>
+                  <th class="px-gutter-lg py-gutter-md font-headline text-label-md text-on-surface-muted"
+                    data-design-text-token="label-md">Citation</th>
+                  <th class="px-gutter-xl py-gutter-md font-headline text-label-md text-on-surface-muted"
+                    data-design-text-token="label-md">Status</th>
+                </tr>
+              </thead>
+              <tbody id="comparison-table-body" class="divide-y divide-border">
+                <!-- Populated by JS -->
+              </tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+      </div>
+
+      <!-- TAB 3: DOCUMENT LIBRARY -->
+      <div id="tab-library" class="hidden flex flex-col gap-section">
+        <article class="bg-surface border border-border rounded-md p-gutter-xl flex flex-col gap-gutter-md">
+          <div class="border-b border-border pb-gutter-md">
+            <h2 class="font-headline text-headline-md text-on-surface">Official Union Budget Documents</h2>
+            <p class="font-body text-body-sm text-on-surface-muted">Source PDFs from indiabudget.gov.in indexed in ChromaDB</p>
+          </div>
+          <div id="library-docs-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-gutter-md">
+            <p class="font-body text-body-sm text-on-surface-muted">Loading documents...</p>
+          </div>
+        </article>
+      </div>
+
+    </main>
+
+    <!-- FOOTER (Full width, flat #FFFFFF bar with top border) -->
+    <footer class="w-full bg-surface border-t border-border mt-gutter-lg">
+      <div class="max-w-[1360px] mx-auto px-gutter-lg lg:px-page-margin py-gutter-lg text-center">
+        <p class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">
+          Answers are generated from official Union Budget documents. This is an educational tool, not financial or tax
+          advice.
+        </p>
+      </div>
+    </footer>
+
+  </div>
+
+  <script>
+    (function () {
+      const analyticsByPersona = {
+        all: {
+          outlay: "₹16.42 Lakh Cr",
+          delta: "+12.6% YoY",
+          sub: "Combined Union Budget allocation across 6 citizen personas",
+          citations: "184 Pages",
+          support: "88.4%",
+          gain: "+34.2%",
+          bars: [
+            { label: "Agriculture & Allied Credit / Irrigation", prev: 152000, curr: 171000, prevLabel: "₹1.52L Cr", currLabel: "₹1.71L Cr", pctPrev: 72, pctCurr: 84 },
+            { label: "Education, Skilling & AI Centres", prev: 120600, curr: 128650, prevLabel: "₹1.21L Cr", currLabel: "₹1.29L Cr", pctPrev: 64, pctCurr: 72 },
+            { label: "MSME Credit Guarantee & Udyam Support", prev: 22100, curr: 28400, prevLabel: "₹22,100 Cr", currLabel: "₹28,400 Cr", pctPrev: 56, pctCurr: 76 },
+            { label: "Women-Led Entrepreneurship & SHG Outlay", prev: 300000, curr: 325000, prevLabel: "₹3.00L Cr", currLabel: "₹3.25L Cr", pctPrev: 82, pctCurr: 92 }
+          ]
+        },
+        farmers: {
+          outlay: "₹1.71 Lakh Cr",
+          delta: "+12.5% YoY",
+          sub: "Agriculture, KCC subvention, and Dhan-Dhaanya Krishi Yojana",
+          citations: "42 Pages",
+          support: "91.0%",
+          gain: "+38.5%",
+          bars: [
+            { label: "KCC Subsidized Loan Ceiling", prev: 3, curr: 5, prevLabel: "₹3 Lakh", currLabel: "₹5 Lakh", pctPrev: 60, pctCurr: 100 },
+            { label: "Dhan-Dhaanya Focus Districts", prev: 0, curr: 100, prevLabel: "New", currLabel: "100 Districts", pctPrev: 8, pctCurr: 88 },
+            { label: "Pulses Self-Reliance Mission (6-Yr)", prev: 1200, curr: 2400, prevLabel: "₹1,200 Cr", currLabel: "₹2,400 Cr", pctPrev: 45, pctCurr: 80 }
+          ]
+        },
+        students: {
+          outlay: "₹1.29 Lakh Cr",
+          delta: "+6.7% YoY",
+          sub: "Higher education, IIT expansion, AI hub & skilling centres",
+          citations: "31 Pages",
+          support: "87.5%",
+          gain: "+31.0%",
+          bars: [
+            { label: "National Skilling Centres of Excellence", prev: 0, curr: 5, prevLabel: "New", currLabel: "5 Centres", pctPrev: 10, pctCurr: 85 },
+            { label: "AI Centre of Excellence for Education", prev: 0, curr: 500, prevLabel: "New", currLabel: "₹500 Cr", pctPrev: 10, pctCurr: 78 },
+            { label: "Domestic Education Loan E-Voucher Cap", prev: 10, curr: 10, prevLabel: "₹10 Lakh", currLabel: "₹10 Lakh", pctPrev: 75, pctCurr: 75 }
+          ]
+        },
+        salaried: {
+          outlay: "₹12.75 Lakh",
+          delta: "+64.5% Cap",
+          sub: "Effective zero-tax salary threshold under New Tax Regime",
+          citations: "28 Pages",
+          support: "94.2%",
+          gain: "+41.0%",
+          bars: [
+            { label: "Zero-Tax Income Limit (incl. Std. Deduction)", prev: 7.75, curr: 12.75, prevLabel: "₹7.75 Lakh", currLabel: "₹12.75 Lakh", pctPrev: 60, pctCurr: 98 },
+            { label: "Standard Deduction (New Regime)", prev: 75, curr: 75, prevLabel: "₹75,000", currLabel: "₹75,000", pctPrev: 75, pctCurr: 75 },
+            { label: "Self-Occupied Nil-Value Properties", prev: 1, curr: 2, prevLabel: "1 Home", currLabel: "2 Homes", pctPrev: 50, pctCurr: 100 }
+          ]
+        },
+        seniors: {
+          outlay: "₹1.00 Lakh",
+          delta: "+100% Limit",
+          sub: "Doubled TDS exemption on bank & post-office interest",
+          citations: "24 Pages",
+          support: "89.0%",
+          gain: "+32.4%",
+          bars: [
+            { label: "Senior Citizen Interest TDS Threshold", prev: 50000, curr: 100000, prevLabel: "₹50,000", currLabel: "₹1,00,000", pctPrev: 50, pctCurr: 100 },
+            { label: "Annual Rental Income TDS Threshold", prev: 240000, curr: 600000, prevLabel: "₹2.40 Lakh", currLabel: "₹6.00 Lakh", pctPrev: 40, pctCurr: 96 },
+            { label: "Zero-Tax Slab (New Regime)", prev: 7.75, curr: 12, prevLabel: "₹7.75 Lakh", currLabel: "₹12.00 Lakh", pctPrev: 64, pctCurr: 92 }
+          ]
+        },
+        msme: {
+          outlay: "₹10.00 Cr",
+          delta: "+100% Cover",
+          sub: "Doubled CGTMSE credit guarantee cover for micro & small firms",
+          citations: "36 Pages",
+          support: "90.5%",
+          gain: "+36.8%",
+          bars: [
+            { label: "MSME Credit Guarantee Cover", prev: 5, curr: 10, prevLabel: "₹5 Cr", currLabel: "₹10 Cr", pctPrev: 50, pctCurr: 100 },
+            { label: "Udyam Micro Enterprise Credit Card", prev: 0, curr: 5, prevLabel: "New", currLabel: "₹5 Lakh", pctPrev: 8, pctCurr: 84 },
+            { label: "MSME Classification Turnover Multiplier", prev: 1, curr: 2, prevLabel: "1.0x Base", currLabel: "2.0x Limit", pctPrev: 50, pctCurr: 95 }
+          ]
+        },
+        women: {
+          outlay: "₹3.25 Lakh Cr",
+          delta: "+8.3% YoY",
+          sub: "Women-led development outlay + ₹2 Cr first-time founder loans",
+          citations: "23 Pages",
+          support: "85.0%",
+          gain: "+29.5%",
+          bars: [
+            { label: "First-Time Women/SC/ST Term Loan Cap", prev: 1, curr: 2, prevLabel: "₹1 Cr", currLabel: "₹2 Cr", pctPrev: 50, pctCurr: 100 },
+            { label: "Target First-Time Entrepreneurs", prev: 2.5, curr: 5, prevLabel: "2.5 Lakh", currLabel: "5.0 Lakh", pctPrev: 50, pctCurr: 92 },
+            { label: "Gender Budget Allocation", prev: 3.0, curr: 3.25, prevLabel: "₹3.00L Cr", currLabel: "₹3.25L Cr", pctPrev: 80, pctCurr: 88 }
+          ]
+        }
+      };
+
+      const schemeRows = [
+        { persona: "farmers", personaLabel: "Farmers", scheme: "Kisan Credit Card (KCC) Subvention Limit", prev: "₹3.00 Lakh", curr: "₹5.00 Lakh", change: "+66.7%", cite: "bs2025_26.pdf · p.9", status: "Supported" },
+        { persona: "farmers", personaLabel: "Farmers", scheme: "PM Dhan-Dhaanya Krishi Yojana", prev: "Not Active", curr: "100 Districts", change: "New Scheme", cite: "bs2025_26.pdf · p.6", status: "Supported" },
+        { persona: "salaried", personaLabel: "Salaried", scheme: "New Regime Zero-Tax Salary Threshold", prev: "₹7.75 Lakh", curr: "₹12.75 Lakh", change: "+64.5%", cite: "bs2025_26.pdf · p.29", status: "Supported" },
+        { persona: "seniors", personaLabel: "Senior Citizens", scheme: "Bank & Post Office Interest TDS Limit", prev: "₹50,000", curr: "₹1,00,000", change: "+100.0%", cite: "bs2025_26.pdf · p.26", status: "Supported" },
+        { persona: "msme", personaLabel: "MSME Owners", scheme: "Micro & Small Credit Guarantee Cover", prev: "₹5.00 Cr", curr: "₹10.00 Cr", change: "+100.0%", cite: "bs2025_26.pdf · p.10", status: "Supported" },
+        { persona: "students", personaLabel: "Students", scheme: "Centre of Excellence in AI for Education", prev: "Not Active", curr: "₹500 Cr", change: "New Outlay", cite: "bs2025_26.pdf · p.14", status: "Supported" },
+        { persona: "women", personaLabel: "Women Founders", scheme: "First-Time Women/SC/ST Term Loan", prev: "Stand-Up India", curr: "Up to ₹2 Cr", change: "Expanded", cite: "bs2025_26.pdf · p.11", status: "Partly supported" }
+      ];
+
+      let selectedPersona = "all";
+
+      const filterButtons = document.querySelectorAll(".filter-persona-btn");
+      const fySelect = document.getElementById("fy-compare-select");
+      const legendPrev = document.getElementById("legend-prev-fy");
+      const thPrev = document.getElementById("th-prev-fy");
+
+      function renderAnalytics(personaKey) {
+        selectedPersona = personaKey;
+        const d = analyticsByPersona[personaKey];
+        if (!d) return;
+
+        filterButtons.forEach(function (btn) {
+          const active = btn.getAttribute("data-filter-persona") === personaKey;
+          btn.className = active
+            ? "filter-persona-btn px-gutter-md py-1.5 rounded-full bg-primary-container border border-primary font-headline text-label-md text-primary cursor-pointer"
+            : "filter-persona-btn px-gutter-md py-1.5 rounded-full bg-surface-inset border border-border font-headline text-label-md text-on-surface-muted cursor-pointer hover:border-primary hover:text-primary";
+        });
+
+        document.getElementById("kpi-outlay-value").textContent = d.outlay;
+        document.getElementById("kpi-outlay-delta").textContent = d.delta;
+        document.getElementById("kpi-outlay-sub").textContent = d.sub;
+        document.getElementById("kpi-citations-value").textContent = d.citations;
+        document.getElementById("kpi-support-value").textContent = d.support;
+        document.getElementById("kpi-gain-value").textContent = d.gain;
+
+        // Render YoY bars
+        const barsHtml = d.bars.map(function (b) {
+          return (
+            '<div class="flex flex-col gap-1.5">' +
+            '<div class="flex flex-wrap items-center justify-between gap-gutter-xs">' +
+            '<span class="font-headline text-label-lg text-on-surface" data-design-text-token="label-lg">' + b.label + '</span>' +
+            '<span class="font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">' + b.prevLabel + ' → <strong class="text-primary">' + b.currLabel + '</strong></span>' +
+            '</div>' +
+            '<div class="flex flex-col gap-1">' +
+            '<div class="w-full h-2.5 rounded-sm bg-surface-inset border border-border overflow-hidden">' +
+            '<div class="h-full bg-border" style="width: ' + b.pctPrev + '%"></div>' +
+            '</div>' +
+            '<div class="w-full h-3 rounded-sm bg-surface-inset border border-border overflow-hidden">' +
+            '<div class="h-full bg-primary" style="width: ' + b.pctCurr + '%"></div>' +
+            '</div>' +
+            '</div>' +
+            '</div>'
+          );
+        }).join("");
+        document.getElementById("yoy-bars-container").innerHTML = barsHtml;
+
+        // Render Table
+        const filteredRows = personaKey === "all"
+          ? schemeRows
+          : schemeRows.filter(function (r) { return r.persona === personaKey; });
+
+        document.getElementById("table-count-pill").textContent = filteredRows.length + (filteredRows.length === 1 ? " Provision" : " Provisions");
+
+        document.getElementById("comparison-table-body").innerHTML = filteredRows.map(function (r) {
+          const statusClass = r.status === "Supported"
+            ? "bg-supported text-on-supported"
+            : "bg-partly-supported text-on-partly-supported";
+          return (
+            '<tr class="hover:bg-surface-inset">' +
+            '<td class="px-gutter-xl py-gutter-md font-headline text-label-lg text-on-surface" data-design-text-token="label-lg">' + r.scheme + '</td>' +
+            '<td class="px-gutter-lg py-gutter-md font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">' + r.personaLabel + '</td>' +
+            '<td class="px-gutter-lg py-gutter-md font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">' + r.prev + '</td>' +
+            '<td class="px-gutter-lg py-gutter-md font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">' + r.curr + '</td>' +
+            '<td class="px-gutter-lg py-gutter-md font-mono text-mono-sm text-primary tabular-nums" data-design-text-token="mono-sm">' + r.change + '</td>' +
+            '<td class="px-gutter-lg py-gutter-md font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">' + r.cite + '</td>' +
+            '<td class="px-gutter-xl py-gutter-md">' +
+            '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full ' + statusClass + ' font-headline text-label-md whitespace-nowrap" data-design-text-token="label-md">' + r.status + '</span>' +
+            '</td>' +
+            '</tr>'
+          );
+        }).join("");
+      }
+
+      filterButtons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          renderAnalytics(btn.getAttribute("data-filter-persona"));
+        });
+      });
+
+      fySelect.addEventListener("change", function () {
+        const prevLabel = fySelect.value === "23-24-vs-25-26" ? "FY 2023-24" : "FY 2024-25";
+        legendPrev.textContent = prevLabel;
+        thPrev.textContent = prevLabel;
+      });
+
+      renderAnalytics("all");
+
+      // --- ARTHA-LLM END-TO-END UI WIRING ---
+      function escapeHtml(str) {
+        return String(str || "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      // Navigation tab switching
+      const navTabBtns = document.querySelectorAll(".nav-tab-btn");
+      const tabPanels = {
+        assistant: document.getElementById("tab-assistant"),
+        analytics: document.getElementById("tab-analytics"),
+        library: document.getElementById("tab-library")
+      };
+
+      function switchTab(tabKey) {
+        Object.keys(tabPanels).forEach(function (k) {
+          if (tabPanels[k]) tabPanels[k].classList.toggle("hidden", k !== tabKey);
+        });
+        navTabBtns.forEach(function (btn) {
+          const active = btn.getAttribute("data-nav-tab") === tabKey;
+          btn.className = active
+            ? "nav-tab-btn inline-flex items-center gap-1.5 px-gutter-md py-1.5 rounded-full bg-primary text-on-primary font-headline text-label-md cursor-pointer"
+            : "nav-tab-btn inline-flex items-center gap-1.5 px-gutter-md py-1.5 rounded-full font-headline text-label-md text-on-surface-muted hover:text-primary cursor-pointer";
+        });
+        if (tabKey === "library") loadDocuments();
+      }
+
+      navTabBtns.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          switchTab(btn.getAttribute("data-nav-tab"));
+        });
+      });
+
+      // Persona selection
+      let activePersona = "Farmer";
+      const personaCards = document.querySelectorAll(".assistant-persona-card");
+
+      function selectPersona(personaName) {
+        activePersona = personaName;
+        document.getElementById("answer-persona-pill").textContent = personaName;
+        document.getElementById("impact-persona-sub").textContent = "Persona: " + personaName;
+        personaCards.forEach(function (card) {
+          const isSelected = card.getAttribute("data-assistant-persona") === personaName;
+          card.className = isSelected
+            ? "assistant-persona-card bg-primary-container border border-primary rounded-md p-gutter-lg flex flex-col items-start gap-gutter-xs text-left cursor-pointer"
+            : "assistant-persona-card bg-surface border border-border rounded-md p-gutter-lg flex flex-col items-start gap-gutter-xs text-left cursor-pointer hover:border-primary";
+          const icon = card.querySelector(".material-symbols-outlined");
+          const title = card.querySelector(".font-headline");
+          if (icon) icon.className = "material-symbols-outlined text-[20px] " + (isSelected ? "text-primary" : "text-on-surface-muted");
+          if (title) title.className = "font-headline text-headline-sm " + (isSelected ? "text-primary" : "text-on-surface");
+        });
+      }
+
+      personaCards.forEach(function (card) {
+        card.addEventListener("click", function () {
+          selectPersona(card.getAttribute("data-assistant-persona"));
+        });
+      });
+
+      // Ask ARTHA-LLM
+      const askForm = document.getElementById("ask-form");
+      const askInput = document.getElementById("ask-input");
+      const askBtn = document.getElementById("ask-submit-btn");
+      const compareToggle = document.getElementById("compare-mode-toggle");
+
+      function renderAnswer(data) {
+        const primary = data.primary || {};
+        const status = primary.status || "answered";
+
+        const statusPill = document.getElementById("answer-status-pill");
+        const statusLabel = status === "no_match" ? "No Match" : status === "partial" ? "Partial Coverage" : status === "blocked" ? "Guardrail" : status === "error" ? "Config Needed" : "Supported";
+        const statusCls = (status === "no_match" || status === "partial" || status === "blocked" || status === "error")
+          ? "bg-partly-supported text-on-partly-supported"
+          : "bg-supported text-on-supported";
+        statusPill.className = "px-2.5 py-0.5 rounded-full font-headline text-label-md " + statusCls;
+        statusPill.textContent = statusLabel;
+
+        document.getElementById("answer-summary").textContent = primary.summary || "Sorry I am unable to get the content for this";
+
+        const missingBox = document.getElementById("answer-missing-box");
+        if (primary.missing_part) {
+          document.getElementById("answer-missing-text").textContent = primary.missing_part;
+          missingBox.classList.remove("hidden");
+        } else {
+          missingBox.classList.add("hidden");
+        }
+
+        const wtmBox = document.getElementById("what-this-means-box");
+        if (primary.what_this_means_for_you) {
+          document.getElementById("what-this-means-text").textContent = primary.what_this_means_for_you;
+          wtmBox.classList.remove("hidden");
+        } else {
+          wtmBox.classList.add("hidden");
+        }
+
+        const sugBox = document.getElementById("answer-suggestions-box");
+        const sugList = document.getElementById("answer-suggestions-list");
+        const suggestions = primary.suggested_questions || [];
+        if (suggestions.length > 0 && (status === "no_match" || status === "blocked")) {
+          sugList.innerHTML = suggestions.map(function (sq) {
+            return '<button type="button" class="suggested-q-btn px-gutter-md py-1 rounded-full bg-surface-inset border border-border font-body text-body-sm text-on-surface hover:border-primary hover:text-primary cursor-pointer">' + escapeHtml(sq) + '</button>';
+          }).join("");
+          sugBox.classList.remove("hidden");
+          sugList.querySelectorAll(".suggested-q-btn").forEach(function (btn) {
+            btn.addEventListener("click", function () {
+              askInput.value = btn.textContent;
+              submitQuestion(btn.textContent);
+            });
+          });
+        } else {
+          sugBox.classList.add("hidden");
+        }
+
+        // Evidence Cards
+        const kps = primary.key_points || [];
+        document.getElementById("evidence-count-pill").textContent = kps.length + (kps.length === 1 ? " Citation" : " Citations");
+        document.getElementById("evidence-cards-container").innerHTML = kps.map(function (kp, idx) {
+          const conf = kp.confidence || "Supported";
+          const confCls = conf === "Supported" ? "bg-supported text-on-supported" : "bg-partly-supported text-on-partly-supported";
+          return (
+            '<article class="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-gutter-sm">' +
+              '<div class="flex flex-wrap items-center justify-between gap-gutter-sm">' +
+                '<div class="flex flex-wrap items-center gap-gutter-sm">' +
+                  '<span class="font-headline text-label-md text-on-surface-muted">Point ' + (idx + 1) + '</span>' +
+                  '<span class="px-2 py-0.5 rounded-sm bg-surface-inset border border-border font-mono text-mono-sm text-on-surface">' + escapeHtml(kp.document_name) + '</span>' +
+                  '<span class="px-2 py-0.5 rounded-sm bg-primary-container font-mono text-mono-sm text-primary">Page ' + escapeHtml(kp.page_number) + '</span>' +
+                '</div>' +
+                '<span class="px-2.5 py-0.5 rounded-full ' + confCls + ' font-headline text-label-md">' + escapeHtml(conf) + '</span>' +
+              '</div>' +
+              '<p class="font-body text-body-md text-on-surface">' + escapeHtml(kp.explanation) + '</p>' +
+              '<blockquote class="bg-surface-inset border-l-4 border-primary rounded-sm p-gutter-md font-body text-body-sm text-on-surface-muted">“' + escapeHtml(kp.exact_quote) + '”</blockquote>' +
+            '</article>'
+          );
+        }).join("");
+
+        // Compare Mode Panel
+        const comparePanel = document.getElementById("compare-panel");
+        if (data.conventional) {
+          const conv = data.conventional;
+          document.getElementById("compare-conv-summary").textContent = conv.summary || "";
+          document.getElementById("compare-conv-cites").textContent = "Citations: " + ((conv.key_points || []).map(function (p) { return p.document_name + " p." + p.page_number; }).join(", ") || "None");
+          document.getElementById("compare-persona-summary").textContent = primary.summary || "";
+          document.getElementById("compare-persona-cites").textContent = "Citations: " + (kps.map(function (p) { return p.document_name + " p." + p.page_number; }).join(", ") || "None");
+          comparePanel.classList.remove("hidden");
+        } else {
+          comparePanel.classList.add("hidden");
+        }
+      }
+
+      async function submitQuestion(queryText) {
+        askBtn.disabled = true;
+        askBtn.textContent = "Searching...";
+        try {
+          const res = await fetch("/api/ask", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              query: queryText,
+              persona: activePersona,
+              compare_mode: compareToggle.checked
+            })
+          });
+          const data = await res.json();
+          renderAnswer(data);
+        } catch (err) {
+          document.getElementById("answer-summary").textContent = "Request failed: " + err.message;
+        } finally {
+          askBtn.disabled = false;
+          askBtn.textContent = "Ask ARTHA-LLM";
+        }
+      }
+
+      askForm.addEventListener("submit", function (e) {
+        e.preventDefault();
+        submitQuestion(askInput.value);
+      });
+
+      document.querySelectorAll(".example-q-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const p = btn.getAttribute("data-example-persona");
+          const q = btn.getAttribute("data-example-query");
+          if (p) selectPersona(p);
+          askInput.value = q;
+          submitQuestion(q);
+        });
+      });
+
+      // Top 3 for you Impact Card
+      document.getElementById("load-impact-btn").addEventListener("click", async function () {
+        const listEl = document.getElementById("impact-list");
+        listEl.innerHTML = '<p class="font-body text-body-sm text-on-surface-muted">Loading Top 3 for ' + escapeHtml(activePersona) + '...</p>';
+        try {
+          const res = await fetch("/api/impact", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ persona: activePersona })
+          });
+          const data = await res.json();
+          const pts = (data.key_points || []).slice(0, 3);
+          if (pts.length === 0) {
+            listEl.innerHTML = '<p class="font-body text-body-sm text-on-surface-muted">' + escapeHtml(data.summary || "No highlights available.") + '</p>';
+            return;
+          }
+          listEl.innerHTML = pts.map(function (pt, idx) {
+            return (
+              '<div class="bg-surface-inset border border-border rounded-sm p-gutter-md flex flex-col gap-1">' +
+                '<div class="flex items-center justify-between gap-2">' +
+                  '<span class="font-headline text-label-md text-primary">#' + (idx + 1) + '</span>' +
+                  '<span class="font-mono text-mono-sm text-on-surface-muted">' + escapeHtml(pt.document_name) + ' · p.' + escapeHtml(pt.page_number) + '</span>' +
+                '</div>' +
+                '<p class="font-body text-body-sm text-on-surface">' + escapeHtml(pt.explanation) + '</p>' +
+              '</div>'
+            );
+          }).join("");
+        } catch (err) {
+          listEl.innerHTML = '<p class="font-body text-body-sm text-on-surface-muted">Failed to load: ' + escapeHtml(err.message) + '</p>';
+        }
+      });
+
+      // Jargon Buster
+      async function lookupJargon(term) {
+        const resEl = document.getElementById("jargon-result");
+        resEl.textContent = "Looking up '" + term + "'...";
+        try {
+          const res = await fetch("/api/jargon", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ term: term })
+          });
+          const data = await res.json();
+          resEl.textContent = data.explanation || data.summary || "Not found in the budget documents.";
+        } catch (err) {
+          resEl.textContent = "Lookup failed: " + err.message;
+        }
+      }
+
+      document.getElementById("jargon-form").addEventListener("submit", function (e) {
+        e.preventDefault();
+        const term = document.getElementById("jargon-input").value.trim();
+        if (term) lookupJargon(term);
+      });
+
+      document.querySelectorAll(".jargon-pill").forEach(function (pill) {
+        pill.addEventListener("click", function () {
+          const term = pill.getAttribute("data-jargon-term");
+          document.getElementById("jargon-input").value = term;
+          lookupJargon(term);
+        });
+      });
+
+      // Document Library loader
+      let docsLoaded = false;
+      async function loadDocuments() {
+        if (docsLoaded) return;
+        const container = document.getElementById("library-docs-list");
+        try {
+          const res = await fetch("/api/documents");
+          const data = await res.json();
+          const docs = data.documents || [];
+          container.innerHTML = docs.map(function (d) {
+            return (
+              '<div class="bg-surface-inset border border-border rounded-sm p-gutter-md flex flex-col gap-1">' +
+                '<span class="font-mono text-mono-sm text-primary">' + escapeHtml(d.file_name) + '</span>' +
+                '<span class="font-headline text-label-lg text-on-surface">Budget ' + escapeHtml(d.budget_year) + '</span>' +
+                '<span class="font-body text-body-sm text-on-surface-muted">' + Math.round(d.size_bytes / 1024) + ' KB</span>' +
+              '</div>'
+            );
+          }).join("");
+          docsLoaded = true;
+        } catch (err) {
+          container.innerHTML = '<p class="font-body text-body-sm text-on-surface-muted">Failed to load documents.</p>';
+        }
+      }
+    })();
+  </script>
+
+
+</body>
+
+</html>
