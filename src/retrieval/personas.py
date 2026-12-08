@@ -158,6 +158,7 @@ _ALIASES: dict[str, str] = {
     "msme owner": "MSME Owner",
     "msme owners": "MSME Owner",
     "women": "Women Entrepreneur",
+    "woman": "Women Entrepreneur",
     "women entrepreneur": "Women Entrepreneur",
     "women entrepreneurs": "Women Entrepreneur",
 }

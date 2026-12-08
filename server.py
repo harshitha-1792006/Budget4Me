@@ -111,16 +111,23 @@ class ArthaHandler(BaseHTTPRequestHandler):
         if path == "/api/ask":
             query = str(body.get("query", ""))
             persona = str(body.get("persona", "Farmer"))
+            fiscal_year = str(body.get("fiscal_year", "all")).strip()
             compare_mode = bool(body.get("compare_mode", False))
 
+            effective_query = (
+                f"{query} ({fiscal_year})"
+                if fiscal_year and fiscal_year.lower() != "all" and fiscal_year not in query
+                else query
+            )
+
             primary = _safe_generate(
-                generate_answer, query=query, persona=persona, mode="persona_aware"
+                generate_answer, query=effective_query, persona=persona, mode="persona_aware"
             )
             payload: dict[str, Any] = {"primary": primary, "conventional": None}
 
             if compare_mode and primary.get("status") not in {"blocked", "error"}:
                 payload["conventional"] = _safe_generate(
-                    generate_answer, query=query, persona=persona, mode="conventional"
+                    generate_answer, query=effective_query, persona=persona, mode="conventional"
                 )
             self._send_json(payload)
             return
@@ -134,7 +141,7 @@ class ArthaHandler(BaseHTTPRequestHandler):
             self._send_json(result)
             return
 
-        if path == "/api/impact":
+        if path in {"/api/impact", "/api/persona"}:
             persona = str(body.get("persona", "Farmer"))
             result = _safe_generate(generate_impact_card, persona=persona)
             self._send_json(result)

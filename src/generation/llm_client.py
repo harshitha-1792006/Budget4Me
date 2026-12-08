@@ -169,7 +169,13 @@ def generate_answer(
 
 def explain_jargon(term: str, client: Groq | None = None) -> dict[str, Any]:
     """Explain a Union Budget term grounded in retrieved ChromaDB chunks."""
-    retrieval = retrieve(query=term, persona="Salaried Employee", mode="conventional", top_k=3)
+    retrieval = retrieve(
+        query=term,
+        persona="Salaried Employee",
+        mode="conventional",
+        top_k=3,
+        min_similarity=0.60,
+    )
     if retrieval["status"] == "no_match":
         return {"term": term, "explanation": NOT_FOUND_MESSAGE, "hits": []}
 
@@ -184,9 +190,10 @@ def explain_jargon(term: str, client: Groq | None = None) -> dict[str, Any]:
 
 def generate_impact_card(persona: str, client: Groq | None = None) -> dict[str, Any]:
     """Generate a 'Top 3 for you' Budget Impact Card for the selected persona."""
+    profile = get_persona_profile(persona)
     return generate_answer(
-        query=f"What are the top 3 announcements in the 2025-26 Budget for {persona}?",
-        persona=persona,
+        query=profile.suggested_questions[0],
+        persona=profile.name,
         mode="persona_aware",
         top_k=5,
         client=client,
