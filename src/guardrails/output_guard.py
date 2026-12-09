@@ -89,6 +89,7 @@ def verify_output(response: dict[str, Any]) -> dict[str, Any]:
                 "document_name": doc,
                 "page_number": page,
                 "exact_quote": quote,
+                "translated_quote": str(kp.get("translated_quote") or quote).strip(),
                 "confidence": confidence,
             }
         )

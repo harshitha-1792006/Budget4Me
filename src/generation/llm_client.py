@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from typing import Any
 
 from dotenv import load_dotenv
@@ -24,6 +25,35 @@ DEFAULT_FALLBACK_MODEL = "openai/gpt-oss-120b"
 DEFAULT_TEMPERATURE = 0.2
 DEFAULT_MAX_TOKENS = 500
 NOT_FOUND_MESSAGE = "Not found in the budget documents"
+NO_MATCH_MESSAGE_KN = "ಕ್ಷಮಿಸಿ, ಇದಕ್ಕಾಗಿ ಬಜೆಟ್ ದಾಖಲೆಗಳಲ್ಲಿ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ. (Sorry I am unable to get the content for this)"
+
+_KANNADA_RE = re.compile(r"[\u0C80-\u0CFF]")
+_ROMAN_KANNADA_RE = re.compile(
+    r"\b(?:kannada|dalli|enide|yenide|yava|raitarge|raitha|hegide|hege|beku|maadu|kodu|helu|nanna|namage)\b",
+    re.IGNORECASE,
+)
+
+
+def detect_language(text: str, preferred: str = "auto") -> str:
+    """Detect Kannada script/Romanized Kannada automatically or use `preferred` ('en' or 'kn')."""
+    if _KANNADA_RE.search(text or "") or _ROMAN_KANNADA_RE.search(text or ""):
+        return "kn"
+    if preferred in {"en", "kn"}:
+        return preferred
+    return "en"
+
+
+def _translate_to_english(text: str, config: dict[str, Any], client: Groq | None = None) -> str:
+    """Translate a non-English (Kannada) query to concise English for ChromaDB retrieval."""
+    messages = [
+        {
+            "role": "system",
+            "content": "Translate the user's Indian Union Budget question into concise, clear English for document search. Output ONLY the English question.",
+        },
+        {"role": "user", "content": text},
+    ]
+    translated, _ = _call_groq(messages=messages, config=config, client=client, json_mode=False)
+    return translated.strip() or text
 
 
 def get_llm_config() -> dict[str, Any]:
@@ -100,50 +130,86 @@ def _call_groq(
     raise RuntimeError(f"All Groq models failed: {last_exc}")
 
 
+def _translate_to_kannada(text: str, config: dict[str, Any], client: Groq | None = None) -> str:
+    """Translate a short UI/guardrail string into simple Kannada."""
+    try:
+        messages = [
+            {
+                "role": "system",
+                "content": "Translate the text into simple, natural Kannada (ಕನ್ನಡ). Output ONLY the Kannada translation.",
+            },
+            {"role": "user", "content": text},
+        ]
+        translated, _ = _call_groq(messages=messages, config=config, client=client, json_mode=False)
+        return translated.strip() or text
+    except Exception:
+        return text
+
+
 def generate_answer(
     query: str,
     persona: str = "Farmer",
     mode: RetrievalMode = "persona_aware",
     top_k: int = 5,
     client: Groq | None = None,
+    language: str = "auto",
 ) -> dict[str, Any]:
     """Run Phase 6 input guard, Phase 4 retrieval, Phase 5 Groq generation, and Phase 6 output guard."""
     profile = get_persona_profile(persona)
+    resp_lang = detect_language(query, language)
+    config = get_llm_config()
     guard = check_input(query)
     if not guard.allowed:
+        msg = _translate_to_kannada(guard.message, config, client) if resp_lang == "kn" else guard.message
+        suggestions = (
+            [_translate_to_kannada(q, config, client) for q in profile.suggested_questions]
+            if resp_lang == "kn"
+            else list(profile.suggested_questions)
+        )
         return {
             "status": "blocked",
             "block_reason": guard.reason,
             "mode": mode,
             "persona": profile.name,
+            "language": resp_lang,
             "model_used": None,
-            "summary": guard.message,
+            "summary": msg,
             "key_points": [],
             "missing_part": None,
             "what_this_means_for_you": None,
-            "suggested_questions": list(profile.suggested_questions),
+            "suggested_questions": suggestions,
             "retrieved_hits": [],
         }
 
-    retrieval = retrieve(query=query, persona=profile.name, mode=mode, top_k=top_k)
+    search_query = (
+        _translate_to_english(query, config, client)
+        if (_KANNADA_RE.search(query) or _ROMAN_KANNADA_RE.search(query))
+        else query
+    )
+    retrieval = retrieve(query=search_query, persona=profile.name, mode=mode, top_k=top_k)
 
     if retrieval["status"] == "no_match":
+        suggestions = (
+            [_translate_to_kannada(q, config, client) for q in retrieval["suggested_questions"]]
+            if resp_lang == "kn"
+            else retrieval["suggested_questions"]
+        )
         return {
             "status": "no_match",
             "mode": mode,
             "persona": retrieval["persona"],
+            "language": resp_lang,
             "model_used": None,
-            "summary": NO_MATCH_MESSAGE,
+            "summary": NO_MATCH_MESSAGE_KN if resp_lang == "kn" else NO_MATCH_MESSAGE,
             "key_points": [],
             "missing_part": None,
             "what_this_means_for_you": None,
-            "suggested_questions": retrieval["suggested_questions"],
+            "suggested_questions": suggestions,
             "retrieved_hits": retrieval["hits"],
         }
 
-    config = get_llm_config()
     messages = [
-        {"role": "system", "content": build_system_prompt(retrieval["persona"])},
+        {"role": "system", "content": build_system_prompt(retrieval["persona"], response_language=resp_lang)},
         {"role": "user", "content": build_user_prompt(query, retrieval["persona"], retrieval["hits"])},
     ]
 
@@ -154,6 +220,7 @@ def generate_answer(
         "status": parsed.get("status", "answered"),
         "mode": mode,
         "persona": retrieval["persona"],
+        "language": resp_lang,
         "model_used": model_used,
         "temperature": config["temperature"],
         "max_tokens": config["max_tokens"],
@@ -164,31 +231,53 @@ def generate_answer(
         "suggested_questions": [],
         "retrieved_hits": retrieval["hits"],
     }
-    return verify_output(raw_response)
+    verified = verify_output(raw_response)
+    if resp_lang == "kn":
+        if verified.get("summary") and not _KANNADA_RE.search(verified["summary"]):
+            verified["summary"] = _translate_to_kannada(verified["summary"], config, client)
+        if verified.get("what_this_means_for_you") and not _KANNADA_RE.search(verified["what_this_means_for_you"]):
+            verified["what_this_means_for_you"] = _translate_to_kannada(verified["what_this_means_for_you"], config, client)
+        if verified.get("missing_part") and not _KANNADA_RE.search(verified["missing_part"]):
+            verified["missing_part"] = _translate_to_kannada(verified["missing_part"], config, client)
+        for kp in verified.get("key_points", []):
+            if kp.get("explanation") and not _KANNADA_RE.search(kp["explanation"]):
+                kp["explanation"] = _translate_to_kannada(kp["explanation"], config, client)
+            tq = kp.get("translated_quote", "")
+            if not _KANNADA_RE.search(tq):
+                kp["translated_quote"] = _translate_to_kannada(kp.get("exact_quote", tq), config, client)
+    return verified
 
 
-def explain_jargon(term: str, client: Groq | None = None) -> dict[str, Any]:
+def explain_jargon(term: str, client: Groq | None = None, language: str = "auto") -> dict[str, Any]:
     """Explain a Union Budget term grounded in retrieved ChromaDB chunks."""
+    resp_lang = detect_language(term, language)
+    config = get_llm_config()
+    search_term = _translate_to_english(term, config, client) if _KANNADA_RE.search(term) else term
     retrieval = retrieve(
-        query=term,
+        query=search_term,
         persona="Salaried Employee",
         mode="conventional",
         top_k=3,
         min_similarity=0.60,
     )
     if retrieval["status"] == "no_match":
-        return {"term": term, "explanation": NOT_FOUND_MESSAGE, "hits": []}
+        return {"term": term, "language": resp_lang, "explanation": NOT_FOUND_MESSAGE, "hits": []}
 
-    config = get_llm_config()
     messages = [
         {"role": "system", "content": "Explain Union Budget terms simply using ONLY the provided chunks."},
-        {"role": "user", "content": build_jargon_prompt(term, retrieval["hits"])},
+        {"role": "user", "content": build_jargon_prompt(term, retrieval["hits"], response_language=resp_lang)},
     ]
     text, model_used = _call_groq(messages=messages, config=config, client=client, json_mode=False)
-    return {"term": term, "model_used": model_used, "explanation": text.strip(), "hits": retrieval["hits"]}
+    return {
+        "term": term,
+        "language": resp_lang,
+        "model_used": model_used,
+        "explanation": text.strip(),
+        "hits": retrieval["hits"],
+    }
 
 
-def generate_impact_card(persona: str, client: Groq | None = None) -> dict[str, Any]:
+def generate_impact_card(persona: str, client: Groq | None = None, language: str = "en") -> dict[str, Any]:
     """Generate a 'Top 3 for you' Budget Impact Card for the selected persona."""
     profile = get_persona_profile(persona)
     return generate_answer(
@@ -197,4 +286,5 @@ def generate_impact_card(persona: str, client: Groq | None = None) -> dict[str, 
         mode="persona_aware",
         top_k=5,
         client=client,
+        language=language,
     )

@@ -19,6 +19,8 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
 
 UI_INDEX_PATH = Path("ui/index.html")
+UI_IMAGES_DIR = Path("ui/images")
+IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml"}
 DATA_DIR = Path("data")
 
 
@@ -79,6 +81,21 @@ class ArthaHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "ui/index.html not found"}, status=404)
                 return
             self._send_html(UI_INDEX_PATH.read_bytes())
+            return
+
+        if path.startswith("/images/"):
+            image_path = UI_IMAGES_DIR / Path(path).name
+            content_type = IMAGE_TYPES.get(image_path.suffix.lower())
+            if content_type and image_path.is_file():
+                data = image_path.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.end_headers()
+                self.wfile.write(data)
+            else:
+                self._send_json({"error": "Image not found"}, status=404)
             return
 
         if path == "/api/health":
