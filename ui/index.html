@@ -165,17 +165,20 @@
         <div class="tag">One Budget. Six Citizens. Six Honest Answers.</div>
       </div>
     </div>
-    <label class="fy">Fiscal Year
-      <select id="fiscalYear">
-        <option value="all">All Loaded Budgets</option>
-        <option value="2025-26">2025-26</option>
-        <option value="2024-25">2024-25 (Interim)</option>
-        <option value="2023-24">2023-24</option>
-        <option value="2022-23">2022-23</option>
-        <option value="2021-22">2021-22</option>
-        <option value="2020-21">2020-21</option>
-      </select>
-    </label>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      <button id="langToggleBtn" class="btn-outline" type="button" title="Switch English / Kannada">🌐 EN / ಕನ್ನಡ</button>
+      <label class="fy">Fiscal Year
+        <select id="fiscalYear">
+          <option value="all">All Loaded Budgets</option>
+          <option value="2025-26">2025-26</option>
+          <option value="2024-25">2024-25 (Interim)</option>
+          <option value="2023-24">2023-24</option>
+          <option value="2022-23">2022-23</option>
+          <option value="2021-22">2021-22</option>
+          <option value="2020-21">2020-21</option>
+        </select>
+      </label>
+    </div>
   </div>
 </header>
 
@@ -205,7 +208,8 @@
       <h2 class="section-title">Ask the Budget</h2>
       <div class="card">
         <form class="ask-row" id="askForm">
-          <input id="question" type="text" maxlength="600" autocomplete="off" placeholder="Type your question about the Union Budget...">
+          <input id="question" type="text" maxlength="600" autocomplete="off" placeholder="Type your question in English or ಕನ್ನಡ...">
+          <button class="btn-outline" id="micBtn" type="button" title="Speak your question (English or Kannada)">🎤</button>
           <button class="btn" id="askBtn" type="submit">Ask</button>
         </form>
         <div class="chips" id="exampleChips"></div>
@@ -288,6 +292,8 @@ const PERSONAS = {
 const JARGON_TERMS = ["Fiscal deficit", "Capital expenditure", "Standard deduction", "TDS", "MSP", "Credit guarantee"];
 
 let current = "farmer";
+let activeLang = "en";
+let lastResponseLang = "en";
 const $ = (id) => document.getElementById(id);
 
 /* Escape text before putting it into the page */
@@ -371,7 +377,7 @@ async function ask(question) {
     const res = await fetch("/api/ask", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query: question, persona: p.label, fiscal_year: $("fiscalYear").value, compare_mode: compare })
+      body: JSON.stringify({ query: question, persona: p.label, fiscal_year: $("fiscalYear").value, compare_mode: compare, language: activeLang })
     });
     if (!res.ok) throw new Error(`Server returned ${res.status}`);
     const data = await res.json();
@@ -410,17 +416,19 @@ function answerHTML(r, label) {
   const points = r.key_points.map((kp, i) => `
     <div class="point">
       <div class="point-head"><span class="point-num">${i + 1}</span><span class="point-exp">${esc(kp.explanation)}</span>${confidenceBadge(kp.confidence)}</div>
-      ${kp.exact_quote ? `<div class="quote">“${esc(kp.exact_quote)}”</div>` : ""}
+      ${(kp.translated_quote || kp.exact_quote) ? `<div class="quote">“${esc(kp.translated_quote || kp.exact_quote)}”</div>` : ""}
       <div class="source">Source: <b>${esc(kp.document_name)}</b> · Page <b>${esc(kp.page_number)}</b></div>
     </div>`).join("");
+  const wtmTitle = r.language === "kn" ? "💡 ನಿಮಗಾಗಿ ಇದರ ಅರ್ಥ" : "💡 What this means for you";
   return `
     <div class="summary-head"><span class="badge badge-persona">${esc(label || r.persona)}</span>
       ${r.status === "partial" ? `<span class="badge badge-warn">Partly answered</span>` : `<span class="badge badge-ok">Answered from budget documents</span>`}
+      <button type="button" class="btn-outline" id="listenBtn" style="margin-left:auto;padding:4px 12px;font-size:13px;">🔊 Listen</button>
     </div>
     <p class="summary-text">${esc(r.summary)}</p>
     <div class="points">${points}</div>
     ${r.missing_part ? `<div class="missing"><b>Not covered in the documents:</b> ${esc(r.missing_part)}</div>` : ""}
-    ${r.what_this_means_for_you ? `<div class="meaning"><h3>💡 What this means for you</h3>${esc(r.what_this_means_for_you)}</div>` : ""}`;
+    ${r.what_this_means_for_you ? `<div class="meaning"><h3>${wtmTitle}</h3>${esc(r.what_this_means_for_you)}</div>` : ""}`;
 }
 
 /* Short version used inside Compare Mode columns */
@@ -440,6 +448,7 @@ function compareColumn(r, title, cls) {
 
 function renderAnswer(data, compare) {
   const primary = data.primary || data;
+  lastResponseLang = primary.language || activeLang;
   const p = PERSONAS[current];
   let html = `<div class="card">${answerHTML(primary, p.label)}</div>`;
   const hasPoints = (r) => !!(r && (r.key_points || []).length);
@@ -449,6 +458,24 @@ function renderAnswer(data, compare) {
       <div class="compare">${compareColumn(data.conventional, "Conventional RAG", "")}${compareColumn(primary, "Persona-Aware RAG", "pa")}</div></div>`;
   }
   $("answerArea").innerHTML = html;
+  const listenBtn = $("listenBtn");
+  if (listenBtn && "speechSynthesis" in window) {
+    listenBtn.addEventListener("click", () => {
+      if (window.speechSynthesis.speaking) {
+        window.speechSynthesis.cancel();
+        listenBtn.textContent = "🔊 Listen";
+        return;
+      }
+      const parts = [primary.summary || ""];
+      if (primary.what_this_means_for_you) parts.push(primary.what_this_means_for_you);
+      const u = new SpeechSynthesisUtterance(parts.join(" "));
+      u.lang = lastResponseLang === "kn" ? "kn-IN" : "en-IN";
+      listenBtn.textContent = "⏹ Stop";
+      u.onend = () => { listenBtn.textContent = "🔊 Listen"; };
+      u.onerror = () => { listenBtn.textContent = "🔊 Listen"; };
+      window.speechSynthesis.speak(u);
+    });
+  }
 }
 
 /* ================= JARGON BUSTER ================= */
@@ -460,7 +487,7 @@ async function explainTerm(term) {
   out.style.display = "block";
   out.innerHTML = `<b>${esc(term)}</b>Looking it up in the budget documents...`;
   try {
-    const res = await fetch("/api/jargon", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ term }) });
+    const res = await fetch("/api/jargon", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ term, language: activeLang }) });
     const d = await res.json();
     out.innerHTML = `<b>${esc(d.term || term)}</b>${esc(d.explanation || d.summary || d.error || "No explanation found.")}`;
   } catch (e) {
@@ -475,7 +502,7 @@ async function loadTop3() {
   $("top3Btn").disabled = true;
   list.innerHTML = `<li>Finding the top points for a ${esc(p.label)}...</li>`;
   try {
-    const res = await fetch("/api/impact", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ persona: p.label }) });
+    const res = await fetch("/api/impact", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ persona: p.label, language: activeLang }) });
     const d = await res.json();
     const pts = (d.key_points || []).slice(0, 3);
     list.innerHTML = pts.length
@@ -499,6 +526,38 @@ document.addEventListener("click", (e) => {
   if (jchip) explainTerm(jchip.dataset.term);
 });
 $("jargonChips").innerHTML = JARGON_TERMS.map(t => `<button type="button" class="chip" data-term="${esc(t)}">${esc(t)}</button>`).join("");
+
+$("langToggleBtn").addEventListener("click", () => {
+  activeLang = activeLang === "en" ? "kn" : "en";
+  $("langToggleBtn").textContent = activeLang === "kn" ? "🌐 ಕನ್ನಡ (KN)" : "🌐 EN / ಕನ್ನಡ";
+  $("question").placeholder = activeLang === "kn"
+    ? "ಕನ್ನಡ ಅಥವಾ ಇಂಗ್ಲಿಷ್‌ನಲ್ಲಿ ಬಜೆಟ್ ಪ್ರಶ್ನೆ ಕೇಳಿ..."
+    : "Type your question in English or ಕನ್ನಡ...";
+});
+
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!SpeechRec) {
+  $("micBtn").title = "Voice input requires Chrome or Edge browser";
+} else {
+  const rec = new SpeechRec();
+  rec.interimResults = false;
+  rec.maxAlternatives = 1;
+  let listening = false;
+  $("micBtn").addEventListener("click", () => {
+    if (listening) { rec.stop(); return; }
+    rec.lang = activeLang === "kn" ? "kn-IN" : "en-IN";
+    listening = true;
+    $("micBtn").textContent = "⏺";
+    rec.start();
+  });
+  rec.onresult = (e) => {
+    const t = e.results[0][0].transcript;
+    $("question").value = t;
+    ask(t);
+  };
+  rec.onend = () => { listening = false; $("micBtn").textContent = "🎤"; };
+  rec.onerror = () => { listening = false; $("micBtn").textContent = "🎤"; };
+}
 
 buildPersonaGrid();
 selectPersona("farmer");

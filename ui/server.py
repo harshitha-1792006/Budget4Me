@@ -130,6 +130,7 @@ class ArthaHandler(BaseHTTPRequestHandler):
             persona = str(body.get("persona", "Farmer"))
             fiscal_year = str(body.get("fiscal_year", "all")).strip()
             compare_mode = bool(body.get("compare_mode", False))
+            language = str(body.get("language", "auto")).strip()
 
             effective_query = (
                 f"{query} ({fiscal_year})"
@@ -138,29 +139,39 @@ class ArthaHandler(BaseHTTPRequestHandler):
             )
 
             primary = _safe_generate(
-                generate_answer, query=effective_query, persona=persona, mode="persona_aware"
+                generate_answer,
+                query=effective_query,
+                persona=persona,
+                mode="persona_aware",
+                language=language,
             )
             payload: dict[str, Any] = {"primary": primary, "conventional": None}
 
             if compare_mode and primary.get("status") not in {"blocked", "error"}:
                 payload["conventional"] = _safe_generate(
-                    generate_answer, query=effective_query, persona=persona, mode="conventional"
+                    generate_answer,
+                    query=effective_query,
+                    persona=persona,
+                    mode="conventional",
+                    language=language,
                 )
             self._send_json(payload)
             return
 
         if path == "/api/jargon":
             term = str(body.get("term", "")).strip()
+            language = str(body.get("language", "auto")).strip()
             if not term:
                 self._send_json({"error": "Missing 'term'"}, status=400)
                 return
-            result = _safe_generate(explain_jargon, term=term)
+            result = _safe_generate(explain_jargon, term=term, language=language)
             self._send_json(result)
             return
 
         if path in {"/api/impact", "/api/persona"}:
             persona = str(body.get("persona", "Farmer"))
-            result = _safe_generate(generate_impact_card, persona=persona)
+            language = str(body.get("language", "en")).strip()
+            result = _safe_generate(generate_impact_card, persona=persona, language=language)
             self._send_json(result)
             return
 
