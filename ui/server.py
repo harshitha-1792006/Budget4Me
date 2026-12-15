@@ -11,6 +11,7 @@ from typing import Any
 
 from dotenv import load_dotenv
 
+from src.agent.budget_agent import run_budget_agent
 from src.generation.llm_client import explain_jargon, generate_answer, generate_impact_card
 from src.ingest.loader import BUDGET_YEAR_MAP
 
@@ -130,6 +131,7 @@ class ArthaHandler(BaseHTTPRequestHandler):
             persona = str(body.get("persona", "Farmer"))
             fiscal_year = str(body.get("fiscal_year", "all")).strip()
             compare_mode = bool(body.get("compare_mode", False))
+            agent_mode = bool(body.get("agent_mode", False))
             language = str(body.get("language", "auto")).strip()
 
             effective_query = (
@@ -138,13 +140,21 @@ class ArthaHandler(BaseHTTPRequestHandler):
                 else query
             )
 
-            primary = _safe_generate(
-                generate_answer,
-                query=effective_query,
-                persona=persona,
-                mode="persona_aware",
-                language=language,
-            )
+            if agent_mode:
+                primary = _safe_generate(
+                    run_budget_agent,
+                    query=effective_query,
+                    persona=persona,
+                    language=language,
+                )
+            else:
+                primary = _safe_generate(
+                    generate_answer,
+                    query=effective_query,
+                    persona=persona,
+                    mode="persona_aware",
+                    language=language,
+                )
             payload: dict[str, Any] = {"primary": primary, "conventional": None}
 
             if compare_mode and primary.get("status") not in {"blocked", "error"}:
@@ -156,6 +166,14 @@ class ArthaHandler(BaseHTTPRequestHandler):
                     language=language,
                 )
             self._send_json(payload)
+            return
+
+        if path == "/api/agent":
+            query = str(body.get("query", ""))
+            persona = str(body.get("persona", "Farmer"))
+            language = str(body.get("language", "auto")).strip()
+            result = _safe_generate(run_budget_agent, query=query, persona=persona, language=language)
+            self._send_json({"primary": result, "conventional": None})
             return
 
         if path == "/api/jargon":

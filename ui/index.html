@@ -214,7 +214,10 @@
         </form>
         <div class="chips" id="exampleChips"></div>
         <div class="options">
-          <label class="toggle"><input type="checkbox" id="compareToggle"> Compare Mode (Conventional vs Persona-Aware RAG)</label>
+          <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;">
+            <label class="toggle"><input type="checkbox" id="compareToggle"> Compare Mode (Conventional vs Persona-Aware RAG)</label>
+            <label class="toggle"><input type="checkbox" id="agentToggle"> 🤖 Agent Mode (Multi-Step Tools)</label>
+          </div>
           <span>Answers come only from official Union Budget speeches.</span>
         </div>
       </div>
@@ -371,13 +374,14 @@ async function ask(question) {
   $("question").value = question;
   const p = PERSONAS[current];
   const compare = $("compareToggle").checked;
+  const agentMode = $("agentToggle") ? $("agentToggle").checked : false;
   $("askBtn").disabled = true;
   $("answerArea").innerHTML = `<div class="card"><div class="status-line">🔎 Searching the Union Budget documents for a ${esc(p.label)}...</div></div>`;
   try {
     const res = await fetch("/api/ask", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query: question, persona: p.label, fiscal_year: $("fiscalYear").value, compare_mode: compare, language: activeLang })
+      body: JSON.stringify({ query: question, persona: p.label, fiscal_year: $("fiscalYear").value, compare_mode: compare, agent_mode: agentMode, language: activeLang })
     });
     if (!res.ok) throw new Error(`Server returned ${res.status}`);
     const data = await res.json();
@@ -420,11 +424,15 @@ function answerHTML(r, label) {
       <div class="source">Source: <b>${esc(kp.document_name)}</b> · Page <b>${esc(kp.page_number)}</b></div>
     </div>`).join("");
   const wtmTitle = r.language === "kn" ? "💡 ನಿಮಗಾಗಿ ಇದರ ಅರ್ಥ" : "💡 What this means for you";
+  const agentTrace = (r.agent_steps && r.agent_steps.length)
+    ? `<div style="margin-bottom:10px;font-size:12.5px;color:var(--accent-dark);background:var(--soft);padding:6px 12px;border-radius:10px;"><b>🤖 Agent Steps:</b> ${r.agent_steps.map(s => esc(s)).join(" → ")}</div>`
+    : "";
   return `
     <div class="summary-head"><span class="badge badge-persona">${esc(label || r.persona)}</span>
       ${r.status === "partial" ? `<span class="badge badge-warn">Partly answered</span>` : `<span class="badge badge-ok">Answered from budget documents</span>`}
       <button type="button" class="btn-outline" id="listenBtn" style="margin-left:auto;padding:4px 12px;font-size:13px;">🔊 Listen</button>
     </div>
+    ${agentTrace}
     <p class="summary-text">${esc(r.summary)}</p>
     <div class="points">${points}</div>
     ${r.missing_part ? `<div class="missing"><b>Not covered in the documents:</b> ${esc(r.missing_part)}</div>` : ""}
