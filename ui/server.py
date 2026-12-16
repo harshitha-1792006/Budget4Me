@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import logging
 import os
@@ -191,6 +192,28 @@ class ArthaHandler(BaseHTTPRequestHandler):
             language = str(body.get("language", "en")).strip()
             result = _safe_generate(generate_impact_card, persona=persona, language=language)
             self._send_json(result)
+            return
+
+        if path == "/api/tts":
+            text = str(body.get("text", "")).strip()
+            language = str(body.get("language", "en")).strip()
+            if not text:
+                self._send_json({"error": "Missing 'text'"}, status=400)
+                return
+            try:
+                from gtts import gTTS
+
+                tts_lang = "kn" if language == "kn" else "en"
+                buf = io.BytesIO()
+                gTTS(text=text[:1500], lang=tts_lang).write_to_fp(buf)
+                audio_bytes = buf.getvalue()
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/mpeg")
+                self.send_header("Content-Length", str(len(audio_bytes)))
+                self.end_headers()
+                self.wfile.write(audio_bytes)
+            except Exception as exc:
+                self._send_json({"error": f"TTS failed: {exc}"}, status=500)
             return
 
         self._send_json({"error": f"Not found: {path}"}, status=404)

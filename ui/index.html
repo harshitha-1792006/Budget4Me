@@ -359,6 +359,7 @@ function selectPersona(key) {
   $("top3Hint").textContent = `The three most important budget points for a ${p.label}.`;
   $("top3List").innerHTML = "";
   $("answerArea").innerHTML = "";
+  if (window._activeAudio) { window._activeAudio.pause(); window._activeAudio = null; }
   if ("speechSynthesis" in window) window.speechSynthesis.cancel();
 }
 
@@ -468,37 +469,52 @@ function renderAnswer(data, compare) {
   }
   $("answerArea").innerHTML = html;
   const listenBtn = $("listenBtn");
-  if (listenBtn && "speechSynthesis" in window) {
+  if (listenBtn) {
     let isPlaying = false;
-    window.speechSynthesis.getVoices();
+    if ("speechSynthesis" in window) window.speechSynthesis.getVoices();
 
-    const speakChunks = (chunks, voice, langCode, idx) => {
-      if (!isPlaying || idx >= chunks.length) {
-        isPlaying = false;
-        listenBtn.textContent = "🔊 Listen";
-        window._activeUtterance = null;
-        return;
+    const stopPlayback = () => {
+      isPlaying = false;
+      if (window._activeAudio) {
+        window._activeAudio.pause();
+        window._activeAudio = null;
       }
-      const u = new SpeechSynthesisUtterance(chunks[idx]);
-      u.lang = langCode;
-      if (voice) u.voice = voice;
-      u.rate = 0.98;
-      window._activeUtterance = u;
-      u.onend = () => speakChunks(chunks, voice, langCode, idx + 1);
-      u.onerror = () => {
-        isPlaying = false;
-        listenBtn.textContent = "🔊 Listen";
-        window._activeUtterance = null;
-      };
-      window.speechSynthesis.speak(u);
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      window._activeUtterance = null;
+      listenBtn.textContent = "🔊 Listen";
     };
 
-    listenBtn.addEventListener("click", () => {
-      if (isPlaying || window.speechSynthesis.speaking) {
-        isPlaying = false;
-        window.speechSynthesis.cancel();
-        window._activeUtterance = null;
-        listenBtn.textContent = "🔊 Listen";
+    const speakBrowserFallback = (fullText) => {
+      if (!("speechSynthesis" in window)) {
+        stopPlayback();
+        return;
+      }
+      const langCode = lastResponseLang === "kn" ? "kn-IN" : "en-IN";
+      const voices = window.speechSynthesis.getVoices();
+      const targetPrefix = lastResponseLang === "kn" ? "kn" : "en";
+      const matchedVoice =
+        voices.find(v => v.lang.toLowerCase() === langCode.toLowerCase()) ||
+        voices.find(v => v.lang.toLowerCase().startsWith(targetPrefix));
+      const rawChunks = fullText.match(/[^.!?।]+[.!?।]?/g) || [fullText];
+      const chunks = rawChunks.map(c => c.trim()).filter(Boolean);
+      const speakNext = (idx) => {
+        if (!isPlaying || idx >= chunks.length) { stopPlayback(); return; }
+        const u = new SpeechSynthesisUtterance(chunks[idx]);
+        u.lang = langCode;
+        if (matchedVoice) u.voice = matchedVoice;
+        window._activeUtterance = u;
+        u.onend = () => speakNext(idx + 1);
+        u.onerror = () => stopPlayback();
+        window.speechSynthesis.speak(u);
+      };
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.resume();
+      speakNext(0);
+    };
+
+    listenBtn.addEventListener("click", async () => {
+      if (isPlaying || (window._activeAudio && !window._activeAudio.paused) || ("speechSynthesis" in window && window.speechSynthesis.speaking)) {
+        stopPlayback();
         return;
       }
 
@@ -510,28 +526,36 @@ function renderAnswer(data, compare) {
       const fullText = parts.filter(Boolean).join(". ").trim();
       if (!fullText) return;
 
-      const langCode = lastResponseLang === "kn" ? "kn-IN" : "en-IN";
-      const voices = window.speechSynthesis.getVoices();
-      const targetPrefix = lastResponseLang === "kn" ? "kn" : "en";
-      const matchedVoice =
-        voices.find(v => v.lang.toLowerCase() === langCode.toLowerCase()) ||
-        voices.find(v => v.lang.toLowerCase().startsWith(targetPrefix));
-
-      if (lastResponseLang === "kn" && !matchedVoice) {
-        listenBtn.textContent = "🔊 No Kannada voice in browser";
-        setTimeout(() => { if (!isPlaying) listenBtn.textContent = "🔊 Listen"; }, 3000);
-        return;
-      }
-
-      // Split into short sentence chunks to avoid Chrome's 15-second TTS cutoff bug.
-      const rawChunks = fullText.match(/[^.!?।]+[.!?।]?/g) || [fullText];
-      const chunks = rawChunks.map(c => c.trim()).filter(Boolean);
-
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.resume();
       isPlaying = true;
-      listenBtn.textContent = "⏹ Stop";
-      speakChunks(chunks, matchedVoice || null, langCode, 0);
+      listenBtn.textContent = "⏳ Loading...";
+      try {
+        const res = await fetch("/api/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: fullText, language: lastResponseLang })
+        });
+        if (!res.ok) throw new Error("TTS HTTP " + res.status);
+        const blob = await res.blob();
+        if (!isPlaying) return;
+        const audioUrl = URL.createObjectURL(blob);
+        const audio = new Audio(audioUrl);
+        window._activeAudio = audio;
+        listenBtn.textContent = "⏹ Stop";
+        audio.onended = () => {
+          URL.revokeObjectURL(audioUrl);
+          stopPlayback();
+        };
+        audio.onerror = () => {
+          URL.revokeObjectURL(audioUrl);
+          speakBrowserFallback(fullText);
+        };
+        await audio.play();
+      } catch (_) {
+        if (isPlaying) {
+          listenBtn.textContent = "⏹ Stop";
+          speakBrowserFallback(fullText);
+        }
+      }
     });
   }
 }
