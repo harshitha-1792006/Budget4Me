@@ -157,6 +157,7 @@ def _call_groq(
                 logger.warning("Groq call failed on model %s: %s", model_name, exc)
                 break
 
+    gemini_exc_msg = ""
     try:
         gemini_res = _call_gemini_fallback(
             messages=messages,
@@ -168,9 +169,25 @@ def _call_groq(
             logger.warning("Groq exhausted; served response via Gemini fallback.")
             return gemini_res
     except Exception as gemini_exc:
+        gemini_exc_msg = str(gemini_exc)
         logger.warning("Gemini fallback failed: %s", gemini_exc)
 
-    raise RuntimeError(f"All Groq models failed: {last_exc}")
+    if last_exc is None:
+        # All Groq models were skipped due to cooldown and Gemini failed; clear cooldown and try primary once.
+        _GROQ_RPD_COOLDOWN.clear()
+        try:
+            resp = groq_client.chat.completions.create(
+                model=config["model"],
+                messages=messages,
+                temperature=config["temperature"],
+                max_tokens=max(config["max_tokens"], 1200) if "gpt-oss" in config["model"].lower() else (max_tokens or config["max_tokens"]),
+                **({"response_format": {"type": "json_object"}} if json_mode else {}),
+            )
+            return (resp.choices[0].message.content or ""), config["model"]
+        except Exception as retry_exc:
+            last_exc = retry_exc
+
+    raise RuntimeError(f"All Groq models failed: {last_exc}" + (f" (Gemini: {gemini_exc_msg})" if gemini_exc_msg else ""))
 
 
 def _rate_limit_wait_seconds(exc: Exception) -> float | None:
