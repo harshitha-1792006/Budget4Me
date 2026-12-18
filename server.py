@@ -31,7 +31,7 @@ def _safe_generate(fn, *args, **kwargs) -> dict[str, Any]:
     """Run generation helper and convert missing-key errors into clean JSON."""
     try:
         return fn(*args, **kwargs)
-    except RuntimeError as exc:
+    except Exception as exc:
         return {
             "status": "error",
             "summary": str(exc),

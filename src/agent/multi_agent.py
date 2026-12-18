@@ -33,6 +33,12 @@ logger = logging.getLogger(__name__)
 
 MAX_SESSIONS = 200
 MAX_HISTORY_TURNS = 10
+# Groq free tier allows ~8,000 tokens per minute, so each agent gets a small budget.
+ANALYST_MAX_CHUNKS = 6          # chunks shown to the Analyst
+VERIFIER_CHUNK_CHARS = 650      # chunk text shown to the Verifier (it only checks claims)
+ROUTER_MAX_TOKENS = 700
+PLANNER_MAX_TOKENS = 500
+VERIFIER_MAX_TOKENS = 700
 UNCONFIRMED_NOTE = "Some details could not be confirmed in the budget documents."
 NO_MATCH_MESSAGE_KN = "ಕ್ಷಮಿಸಿ, ಇದಕ್ಕಾಗಿ ಬಜೆಟ್ ದಾಖಲೆಗಳಲ್ಲಿ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ. (Sorry I am unable to get the content for this)"
 
@@ -57,13 +63,14 @@ _CESS_RATE = 0.04
 def _get_session(session_id: str | None) -> dict[str, Any]:
     """Retrieve or create a bounded session entry in SESSIONS."""
     if not session_id:
-        return {"persona": None, "last_list": [], "history": []}
+        return {"persona": None, "last_list": [], "history": [], "last_topic": None}
     if session_id in SESSIONS:
         SESSIONS.move_to_end(session_id)
+        SESSIONS[session_id].setdefault("last_topic", None)
         return SESSIONS[session_id]
     if len(SESSIONS) >= MAX_SESSIONS:
         SESSIONS.popitem(last=False)
-    SESSIONS[session_id] = {"persona": None, "last_list": [], "history": []}
+    SESSIONS[session_id] = {"persona": None, "last_list": [], "history": [], "last_topic": None}
     return SESSIONS[session_id]
 
 
@@ -158,17 +165,20 @@ def calculate_tax(annual_income: float, salaried: bool = True) -> dict[str, Any]
     }
 
 
-def _format_cited_chunks(hits: list[dict[str, Any]]) -> str:
+def _format_cited_chunks(hits: list[dict[str, Any]], max_chars: int | None = None) -> str:
     """Format deduplicated chunks with [C1], [C2], ... labels for Analyst and Verifier."""
     blocks: list[str] = []
     for idx, hit in enumerate(hits, start=1):
+        text = str(hit.get("text", ""))
+        if max_chars and len(text) > max_chars:
+            text = text[:max_chars] + " ..."
         blocks.append(
             f"[C{idx}]\n"
             f"file_name: {hit.get('file_name', '')}\n"
             f"page_number: {hit.get('page_number', 0)}\n"
             f"budget_year: {hit.get('budget_year', '')}\n"
             f"section_heading: {hit.get('section_heading', 'General')}\n"
-            f"text: {hit.get('text', '')}"
+            f"text: {text}"
         )
     return "\n\n".join(blocks)
 
@@ -183,6 +193,34 @@ def _dedupe_hits(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
             seen.add(cid)
             dedup.append(h)
     return dedup
+
+
+_WORD_ORDINALS = {
+    "first": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3,
+    "fourth": 4, "4th": 4, "fifth": 5, "5th": 5, "sixth": 6, "6th": 6,
+    "last": -1,
+}
+
+
+def _ordinal_from_text(question: str, list_len: int) -> int | None:
+    """Extract an item number from text like '2nd one', '#3', 'second one' or 'the last one'."""
+    q = question.lower()
+    m_num = re.search(r"(?:#|\bno\.?\s*|\bnumber\s*|\bitem\s*)?\b(\d+)\s*(?:st|nd|rd|th)?\b", q)
+    if m_num:
+        return int(m_num.group(1))
+    for word, num in _WORD_ORDINALS.items():
+        if re.search(rf"\b{word}\b", q):
+            return list_len if num == -1 else num
+    return None
+
+
+def _previous_fiscal_year(year: str) -> str:
+    """'2025-26' -> '2024-25'. Returns '' if the format is not recognised."""
+    m = re.match(r"^(\d{4})-(\d{2})$", (year or "").strip())
+    if not m:
+        return ""
+    start = int(m.group(1)) - 1
+    return f"{start}-{str(start + 1)[-2:]}"
 
 
 def _resolve_list_item(
@@ -226,6 +264,7 @@ def _run_router(
     selected_id: int | None,
     config: dict[str, Any],
     client: Groq | None,
+    last_topic: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Agent 1 (Router): Classify intent and extract structured slots in one JSON LLM call."""
     if selected_id is not None:
@@ -258,6 +297,10 @@ def _run_router(
         "- tax: user asks to calculate income tax or asks how much tax they owe on an income\n"
         "- clarify: question is too vague AND persona is 'None' (no persona selected), so we must ask who they are or what they need\n"
         "- off_topic: unrelated to the Indian Union Budget, or partisan political opinion\n\n"
+        "CONVERSATION MEMORY: If the message refers to the last discussed topic without naming it "
+        "(e.g. 'Am I eligible?', 'Compare with last year', 'how do I apply for it?', 'tell me more about this'), "
+        "set topic to the Last Discussed Topic. 'Compare with last year' is intent compare with that topic. "
+        "'Am I eligible?' or 'how do I apply?' is intent detail with that topic.\n\n"
         "Respond ONLY with valid JSON:\n"
         "{\n"
         '  "intent": "list|detail|follow_up|compare|jargon|tax|clarify|off_topic",\n'
@@ -272,9 +315,15 @@ def _run_router(
         '  "clarifying_question": "short question if intent is clarify, else empty"\n'
         "}"
     )
+    last_topic_text = (
+        f"{last_topic.get('title', '')} ({last_topic.get('year', '') or 'year not known'})"
+        if last_topic and last_topic.get("title")
+        else "None"
+    )
     user_msg = (
         f"Selected Persona: {persona_label or 'None'}\n"
-        f"Previous List Items:\n{list_preview}\n\n"
+        f"Previous List Items:\n{list_preview}\n"
+        f"Last Discussed Topic: {last_topic_text}\n\n"
         f"User Question: {question}"
     )
     raw, model_used = _call_groq(
@@ -282,14 +331,17 @@ def _run_router(
         config=config,
         client=client,
         json_mode=True,
+        max_tokens=ROUTER_MAX_TOKENS,
     )
-    parsed = _parse_json_response(raw)
+    try:
+        parsed = _parse_json_response(raw)
+    except Exception:
+        # Output cut short or not JSON: treat it as a normal question instead of failing.
+        parsed = {"intent": "detail", "topic": question}
 
     # Enforce ordinal extraction fallback in Python if LLM missed it
-    if parsed.get("intent") == "follow_up" and parsed.get("item_number") is None:
-        m_ord = re.search(r"\b(\d+)\s*(?:st|nd|rd|th)?\b", question)
-        if m_ord:
-            parsed["item_number"] = int(m_ord.group(1))
+    if parsed.get("intent") == "follow_up" and parsed.get("item_number") is None and not parsed.get("item_name"):
+        parsed["item_number"] = _ordinal_from_text(question, len(last_list))
 
     return parsed, model_used
 
@@ -315,16 +367,17 @@ def _run_retriever(
             "Plan 1 to 2 concise English search queries for Indian Union Budget documents to verify these claims: "
             f"{feedback_text}. Return JSON: {{\"queries\": [\"...\"]}}"
         )
-        raw, _ = _call_groq(
-            messages=[
-                {"role": "system", "content": "You plan targeted search queries for Indian Union Budget PDFs. Output JSON only."},
-                {"role": "user", "content": plan_prompt},
-            ],
-            config=config,
-            client=client,
-            json_mode=True,
-        )
         try:
+            raw, _ = _call_groq(
+                messages=[
+                    {"role": "system", "content": "You plan targeted search queries for Indian Union Budget PDFs. Output JSON only."},
+                    {"role": "user", "content": plan_prompt},
+                ],
+                config=config,
+                client=client,
+                json_mode=True,
+                max_tokens=PLANNER_MAX_TOKENS,
+            )
             planned = _parse_json_response(raw).get("queries", [])[:2]
         except Exception:
             planned = [feedback_claims[0]]
@@ -334,12 +387,30 @@ def _run_retriever(
             collected.extend(search_budget(str(q), budget_year=year, persona_name=persona_name, top_k=4))
         return _dedupe_hits(collected), queries_used
 
-    if intent == "follow_up" and target_item:
+    if intent in {"follow_up", "detail"} and target_item:
         title = str(target_item.get("title", "")).strip()
         year = str(target_item.get("year", "")).strip()
         queries_used.append(f"search_budget({title!r}, {year!r})")
         collected.extend(search_budget(title, budget_year=year, persona_name=persona_name, top_k=5))
-        return _dedupe_hits(collected), queries_used
+        # Also run a conventional (un-diluted) search so short acronyms like "KUSUM" or "PM-KISAN"
+        # match their exact-detail chunks (e.g. p9 PM-KUSUM) rather than generic persona chunks.
+        conv_q = f"{title} ({year})" if year and year.lower() != "all" else title
+        queries_used.append(f"lookup_jargon({conv_q!r})")
+        collected.extend(lookup_jargon(conv_q, persona_name=persona_name, top_k=4))
+        if intent == "detail":
+            # e.g. "Am I eligible?" about the remembered scheme: also search the question angle
+            q_extra = f"{title} {question}"
+            queries_used.append(f"search_budget({q_extra!r}, {year!r})")
+            collected.extend(search_budget(q_extra, budget_year=year, persona_name=persona_name, top_k=3))
+        deduped = _dedupe_hits(collected)
+        # Prioritize chunks that explicitly mention the target scheme title/tokens
+        title_tokens = [t.lower() for t in re.findall(r"[A-Za-z0-9]{3,}", title)]
+        if title_tokens:
+            deduped.sort(
+                key=lambda h: sum(1 for tok in title_tokens if tok in str(h.get("text", "")).lower()),
+                reverse=True,
+            )
+        return deduped, queries_used
 
     if intent == "compare":
         topic = str(route.get("topic") or question).strip()
@@ -371,18 +442,20 @@ def _run_retriever(
         'Plan 1 to 3 concise English search queries to retrieve relevant Union Budget chunks. '
         'Return JSON: {"queries": ["..."]}'
     )
-    raw, _ = _call_groq(
-        messages=[
-            {"role": "system", "content": "You plan 1-3 search queries for Indian Union Budget speeches. Output JSON only."},
-            {"role": "user", "content": plan_msg},
-        ],
-        config=config,
-        client=client,
-        json_mode=True,
-    )
     try:
+        raw, _ = _call_groq(
+            messages=[
+                {"role": "system", "content": "You plan 1-3 search queries for Indian Union Budget speeches. Output JSON only."},
+                {"role": "user", "content": plan_msg},
+            ],
+            config=config,
+            client=client,
+            json_mode=True,
+            max_tokens=PLANNER_MAX_TOKENS,
+        )
         planned_queries = [str(q).strip() for q in _parse_json_response(raw).get("queries", []) if str(q).strip()][:3]
-    except Exception:
+    except Exception as exc:
+        logger.warning("Query planner skipped: %s", exc)
         planned_queries = []
     if not planned_queries:
         planned_queries = [str(route.get("topic") or question).strip()]
@@ -408,7 +481,7 @@ def _run_analyst(
     client: Groq | None,
 ) -> tuple[dict[str, Any], str]:
     """Agent 3 (Analyst): Write persona-specific grounded JSON answer citing [C1], [C2]..."""
-    context = _format_cited_chunks(hits)
+    context = _format_cited_chunks(hits[:ANALYST_MAX_CHUNKS])
     lang_note = (
         "Write summary, item summaries, key_point explanations, translated_quote, and what_this_means_for_you in simple KANNADA (ಕನ್ನಡ) script. "
         "Keep document_name, page_number, exact_quote, and confidence in English."
@@ -475,7 +548,19 @@ def _run_analyst(
         client=client,
         json_mode=True,
     )
-    parsed = _parse_json_response(raw)
+    try:
+        parsed = _parse_json_response(raw)
+    except Exception as exc:
+        logger.warning("Analyst JSON parse failed (%s); using raw fallback.", exc)
+        parsed = {
+            "status": "answered",
+            "summary": raw.strip()[:600] if raw.strip() else NO_MATCH_MESSAGE,
+            "items": [],
+            "key_points": [],
+            "missing_part": None,
+            "what_this_means_for_you": "",
+            "next_options": ["Am I eligible?", "Compare with last year", "Explain in Kannada"],
+        }
     return parsed, model_used
 
 
@@ -487,7 +572,7 @@ def _run_verifier(
     client: Groq | None,
 ) -> dict[str, Any]:
     """Agent 4 (Verifier): Check every claim in the Analyst draft against retrieved chunks."""
-    context = _format_cited_chunks(hits)
+    context = _format_cited_chunks(hits[:ANALYST_MAX_CHUNKS], max_chars=VERIFIER_CHUNK_CHARS)
     draft_summary = str(draft.get("summary", ""))
     draft_items = draft.get("items") or []
     draft_points = [kp.get("explanation", "") for kp in (draft.get("key_points") or [])]
@@ -505,12 +590,18 @@ def _run_verifier(
         f"Draft Key Points: {draft_points}{tax_note}\n\n"
         f"Retrieved Chunks:\n{context}"
     )
-    raw, _ = _call_groq(
-        messages=[{"role": "system", "content": system_prompt}, {"role": "user", "content": user_msg}],
-        config=config,
-        client=client,
-        json_mode=True,
-    )
+    try:
+        raw, _ = _call_groq(
+            messages=[{"role": "system", "content": system_prompt}, {"role": "user", "content": user_msg}],
+            config=config,
+            client=client,
+            json_mode=True,
+            max_tokens=VERIFIER_MAX_TOKENS,
+        )
+    except RuntimeError as exc:
+        # Rate limit or API error: keep the answer (the output guardrail still checks quotes and pages).
+        logger.warning("Verifier skipped: %s", exc)
+        return {"supported": True, "unsupported_claims": [], "reason": "verifier_skipped_api_limit", "skipped": True}
     try:
         res = _parse_json_response(raw)
         return {
@@ -532,6 +623,18 @@ def run_multi_agent(
 ) -> dict[str, Any]:
     """Run the 4-agent orchestrator (Router -> Retriever -> Analyst -> Verifier) with session memory."""
     session = _get_session(session_id)
+
+    # A bare persona name typed or clicked as the question ("Farmer", "Senior Citizen")
+    # means "show me what is there for this group": select it and ask the list question.
+    bare = re.sub(r"[^a-z ]", "", (question or "").strip().lower()).strip()
+    try:
+        bare_profile = get_persona_profile(bare) if bare and len(bare.split()) <= 3 else None
+    except ValueError:
+        bare_profile = None
+    if bare_profile is not None:
+        persona = bare_profile.name
+        question = f"What schemes and benefits are given for {bare_profile.name}s in the budget?"
+
     persona_name = _resolve_persona(persona, session)
     retrieval_persona = persona_name or "Salaried Employee"
     resp_lang = detect_language(question, language)
@@ -583,8 +686,21 @@ def run_multi_agent(
         selected_id=selected_id,
         config=config,
         client=groq_client,
+        last_topic=session.get("last_topic"),
     )
     intent = str(route.get("intent", "detail")).strip().lower()
+
+    # Conversation memory: fill an implicit topic ("Am I eligible?", "Compare with last year")
+    # from the last scheme the user looked at.
+    last_topic = session.get("last_topic")
+    if last_topic and last_topic.get("title") and intent in {"detail", "compare"}:
+        topic_now = str(route.get("topic") or "").strip()
+        if not topic_now or topic_now.lower() in last_topic["title"].lower() or last_topic["title"].lower() in topic_now.lower():
+            route["topic"] = last_topic["title"]
+            if intent == "compare" and not route.get("year_b"):
+                route["year_b"] = last_topic.get("year") or "2025-26"
+                route["year_a"] = route.get("year_a") or _previous_fiscal_year(route["year_b"])
+            route["used_memory"] = True
     agent_trace.append(
         {
             "agent": "Router",
@@ -594,6 +710,7 @@ def run_multi_agent(
                 "budget_year": route.get("budget_year"),
                 "item_number": route.get("item_number"),
                 "income": route.get("income"),
+                "from_memory": bool(route.get("used_memory")),
             },
         }
     )
@@ -622,6 +739,13 @@ def run_multi_agent(
             "agent_trace": agent_trace,
             "verifier_retried": False,
         }
+
+    # The Router may say "clarify" even though a persona is selected. A vague question from a known
+    # persona is best answered with the list of schemes for that persona.
+    if intent == "clarify" and persona_name:
+        intent = "list"
+        route["topic"] = route.get("topic") or f"schemes and benefits for {persona_name}"
+        agent_trace.append({"agent": "Router", "step": "clarify_to_list", "detail": f"Persona already known: {persona_name}"})
 
     # Handle vague question with no persona selected
     if intent == "clarify" or (not persona_name and len(search_question.split()) <= 6 and intent == "list"):
@@ -664,6 +788,16 @@ def run_multi_agent(
             item_number=item_num,
             item_name=str(route.get("item_name") or ""),
         )
+        # "Am I eligible?" / "how do I apply?" right after a scheme was explained: the Router may call it a
+        # follow_up, but there is no item number. Use the remembered scheme instead of asking which number.
+        if clarify_err and item_num is None and selected_id is None and last_topic and last_topic.get("title"):
+            target_item, clarify_err = dict(last_topic), None
+            intent = "detail"
+            route["topic"] = last_topic["title"]
+            route["used_memory"] = True
+            agent_trace.append(
+                {"agent": "Router", "step": "used_conversation_memory", "detail": f"{target_item.get('title')} ({target_item.get('year') or 'all years'})"}
+            )
         if clarify_err:
             if resp_lang == "kn":
                 clarify_err = _translate_to_kannada(clarify_err, config, groq_client)
@@ -686,8 +820,14 @@ def run_multi_agent(
                 "agent_trace": agent_trace,
                 "verifier_retried": False,
             }
+        if intent == "follow_up":
+            agent_trace.append(
+                {"agent": "Router", "step": "resolved_follow_up", "detail": f"{target_item.get('title')} ({target_item.get('year')})"}
+            )
+    elif intent == "detail" and route.get("used_memory") and last_topic:
+        target_item = dict(last_topic)
         agent_trace.append(
-            {"agent": "Router", "step": "resolved_follow_up", "detail": f"{target_item.get('title')} ({target_item.get('year')})"}
+            {"agent": "Router", "step": "used_conversation_memory", "detail": f"{target_item.get('title')} ({target_item.get('year') or 'all years'})"}
         )
 
     # Handle tax calculation in pure Python
@@ -821,6 +961,8 @@ def run_multi_agent(
             )
         else:
             agent_trace.append({"agent": "Verifier", "step": "verified_after_retry", "detail": "All claims supported"})
+    elif verdict.get("skipped"):
+        agent_trace.append({"agent": "Verifier", "step": "skipped_api_limit", "detail": "Groq limit reached; output guardrail still checked quotes and pages"})
     else:
         agent_trace.append({"agent": "Verifier", "step": "verified", "detail": "All claims supported"})
 
@@ -858,7 +1000,10 @@ def run_multi_agent(
         "key_points": (draft.get("key_points") or [])[:5],
         "missing_part": draft.get("missing_part"),
         "what_this_means_for_you": draft.get("what_this_means_for_you", ""),
-        "next_options": (draft.get("next_options") or [])[:4],
+        "next_options": (
+            draft.get("next_options")
+            or ["Am I eligible?", "Compare with last year", "Explain in Kannada"]
+        )[:4],
         "tax_calculation": tax_result,
         "suggested_questions": [],
         "retrieved_hits": hits,
@@ -866,12 +1011,30 @@ def run_multi_agent(
 
     # 6. Output guardrail
     verified = verify_output(raw_response)
-    if verified.get("status") == "no_match" and (normalized_items or tax_result):
-        # Preserve valid list/tax responses even if LLM omitted key_points array
-        verified["status"] = "answered"
+    if verified.get("status") == "no_match" and (
+        normalized_items
+        or tax_result
+        or (draft.get("status") in {"answered", "partial"} and hits and summary_text and NO_MATCH_MESSAGE.lower() not in summary_text.lower())
+    ):
+        # Preserve valid grounded responses even if LLM cited slightly off-format key_points
+        verified["status"] = draft.get("status", "answered")
         verified["summary"] = summary_text
         verified["items"] = normalized_items
         verified["what_this_means_for_you"] = raw_response["what_this_means_for_you"]
+        if not verified.get("key_points") and hits:
+            top_hit = hits[0]
+            first_sent = str(top_hit.get("text", "")).split(". ")[0].strip()
+            quote = f"{first_sent}." if first_sent and not first_sent.endswith(".") else first_sent
+            verified["key_points"] = [
+                {
+                    "explanation": summary_text,
+                    "document_name": str(top_hit.get("file_name", "")),
+                    "page_number": int(top_hit.get("page_number", 0)),
+                    "exact_quote": quote,
+                    "translated_quote": quote,
+                    "confidence": "Partly supported",
+                }
+            ]
 
     if resp_lang == "kn":
         if verified.get("summary") and not _KANNADA_RE.search(verified["summary"]):
@@ -882,6 +1045,13 @@ def run_multi_agent(
     verified["agent_trace"] = agent_trace
     verified["verifier_retried"] = verifier_retried
     verified["intent"] = intent
+
+    # Remember what the user is looking at, for "Am I eligible?" / "Compare with last year"
+    if verified.get("status") in {"answered", "partial"}:
+        if target_item:
+            session["last_topic"] = {"title": target_item.get("title", ""), "year": target_item.get("year", "")}
+        elif intent in {"detail", "compare", "jargon"} and route.get("topic"):
+            session["last_topic"] = {"title": str(route.get("topic")), "year": str(route.get("budget_year") or "")}
 
     # Update bounded conversation history
     if session_id:

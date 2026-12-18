@@ -109,7 +109,7 @@ def evaluate() -> None:
 
 
 def evaluate_multi_agent() -> None:
-    """Evaluate Multi-Agent Mode vs Agent Mode on 6 end-to-end test cases."""
+    """Evaluate Multi-Agent Mode vs Agent Mode on 7 end-to-end test cases."""
     api_key = os.getenv("GROQ_API_KEY", "").strip()
     if not api_key or api_key == "your_groq_api_key_here":
         print("\n=== Multi-Agent Evaluation Skipped (GROQ_API_KEY not configured) ===")
@@ -139,6 +139,15 @@ def evaluate_multi_agent() -> None:
                         for t in (r.get("agent_trace") or [])
                     )
                 )
+            ),
+        },
+        {
+            "name": "2b. Memory: 'Am I eligible?'",
+            "question": "Am I eligible?",
+            "persona": "Farmer",
+            "check": lambda r, ctx: any(
+                t.get("agent") == "Router" and t.get("step") == "used_conversation_memory"
+                for t in (r.get("agent_trace") or [])
             ),
         },
         {
@@ -193,10 +202,13 @@ def evaluate_multi_agent() -> None:
 
         # Benchmark existing Agent Mode on the same question
         t1 = time.perf_counter()
-        run_budget_agent(
-            query=tc["question"],
-            persona=tc["persona"] or "Farmer",
-        )
+        try:
+            run_budget_agent(
+                query=tc["question"],
+                persona=tc["persona"] or "Farmer",
+            )
+        except Exception as exc:
+            print(f"WARNING: Agent Mode failed on {tc['name']}: {exc}")
         ag_ms = (time.perf_counter() - t1) * 1000.0
         ag_times_ms.append(ag_ms)
 
@@ -211,7 +223,7 @@ def evaluate_multi_agent() -> None:
             }
         )
 
-    print("\n=== Multi-Agent Mode Evaluation (6 Test Cases) ===")
+    print(f"\n=== Multi-Agent Mode Evaluation ({len(test_cases)} Test Cases) ===")
     print(f"{'Test Case':<32} | {'Result':<6} | {'Status':<10} | {'Retry':<5} | {'Multi-Agent (ms)':<16} | {'Agent Mode (ms)':<15}")
     print("-" * 98)
     for r in rows:

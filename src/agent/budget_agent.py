@@ -88,7 +88,18 @@ def search_budget(
     year = budget_year.strip()
     effective_q = f"{q} ({year})" if year and year.lower() != "all" and year not in q else q
     res = retrieve(query=effective_q, persona=persona_name, mode="persona_aware", top_k=top_k)
-    return res.get("hits", []) if res.get("status") == "matched" else []
+    if res.get("status") == "matched":
+        return res.get("hits", [])
+    # Fallback to conventional search with slightly relaxed threshold so valid queries don't miss
+    res_conv = retrieve(query=effective_q, persona=persona_name, mode="conventional", top_k=top_k, min_similarity=0.58)
+    if res_conv.get("status") == "matched":
+        return res_conv.get("hits", [])
+    # If a specific year filter yielded nothing, retry across all years
+    if year and year.lower() != "all":
+        res_all = retrieve(query=q, persona=persona_name, mode="conventional", top_k=top_k, min_similarity=0.58)
+        if res_all.get("status") == "matched":
+            return res_all.get("hits", [])
+    return []
 
 
 def compare_years(

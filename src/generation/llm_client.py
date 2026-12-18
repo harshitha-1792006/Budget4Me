@@ -6,6 +6,8 @@ import json
 import logging
 import os
 import re
+import time
+import urllib.request
 from typing import Any
 
 from dotenv import load_dotenv
@@ -28,6 +30,7 @@ NOT_FOUND_MESSAGE = "Not found in the budget documents"
 NO_MATCH_MESSAGE_KN = "ಕ್ಷಮಿಸಿ, ಇದಕ್ಕಾಗಿ ಬಜೆಟ್ ದಾಖಲೆಗಳಲ್ಲಿ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ. (Sorry I am unable to get the content for this)"
 
 _KANNADA_RE = re.compile(r"[\u0C80-\u0CFF]")
+_GROQ_RPD_COOLDOWN: dict[str, float] = {}
 _ROMAN_KANNADA_RE = re.compile(
     r"\b(?:kannada|dalli|enide|yenide|yava|raitarge|raitha|hegide|hege|beku|maadu|kodu|helu|nanna|namage)\b",
     re.IGNORECASE,
@@ -92,8 +95,14 @@ def _call_groq(
     config: dict[str, Any],
     client: Groq | None = None,
     json_mode: bool = True,
+    max_tokens: int | None = None,
 ) -> tuple[str, str]:
-    """Call Groq primary model with automatic fallback to `fallback_model`."""
+    """Call Groq primary model with automatic fallback to `fallback_model`.
+
+    `max_tokens` lets small calls (router, query planner, verifier) ask for fewer tokens, which matters
+    on the Groq free tier because the requested max_tokens counts against the tokens-per-minute limit.
+    On a 429 rate limit, waits the time Groq suggests (up to 20 s) and retries once before falling back.
+    """
     api_key = config["api_key"]
     if not api_key or api_key == "your_groq_api_key_here":
         raise RuntimeError(
@@ -106,28 +115,131 @@ def _call_groq(
         models_to_try.append(config["fallback_model"])
 
     last_exc: Exception | None = None
+    now = time.monotonic()
     for model_name in models_to_try:
-        try:
-            is_reasoning = "gpt-oss" in model_name.lower()
-            kwargs: dict[str, Any] = {
-                "model": model_name,
-                "messages": messages,
-                "temperature": config["temperature"],
-                # Reasoning models spend tokens on internal CoT before outputting JSON.
-                "max_tokens": max(config["max_tokens"], 1200) if is_reasoning else config["max_tokens"],
-            }
-            if is_reasoning:
-                kwargs["reasoning_effort"] = "low"
-            if json_mode:
-                kwargs["response_format"] = {"type": "json_object"}
-            resp = groq_client.chat.completions.create(**kwargs)
-            content = resp.choices[0].message.content or ""
-            return content, model_name
-        except Exception as exc:
-            logger.warning("Groq call failed on model %s: %s", model_name, exc)
-            last_exc = exc
+        if _GROQ_RPD_COOLDOWN.get(model_name, 0.0) > now:
+            continue
+        is_reasoning = "gpt-oss" in model_name.lower()
+        if max_tokens is not None:
+            token_budget = max_tokens
+        else:
+            # Reasoning models spend tokens on internal CoT before outputting JSON.
+            token_budget = max(config["max_tokens"], 1200) if is_reasoning else config["max_tokens"]
+        kwargs: dict[str, Any] = {
+            "model": model_name,
+            "messages": messages,
+            "temperature": config["temperature"],
+            "max_tokens": token_budget,
+        }
+        if is_reasoning:
+            kwargs["reasoning_effort"] = "low"
+        if json_mode:
+            kwargs["response_format"] = {"type": "json_object"}
+
+        for attempt in range(2):
+            try:
+                resp = groq_client.chat.completions.create(**kwargs)
+                content = resp.choices[0].message.content or ""
+                return content, model_name
+            except Exception as exc:
+                last_exc = exc
+                wait_s = _rate_limit_wait_seconds(exc)
+                if attempt == 0 and wait_s is not None:
+                    logger.warning("Groq rate limit on %s; waiting %.1f s and retrying.", model_name, wait_s)
+                    time.sleep(wait_s)
+                    continue
+                if attempt == 0 and any(k in str(exc).lower() for k in ("connection", "timeout", "reset", "temporarily")):
+                    logger.warning("Transient Groq error on %s (%s); retrying in 1.5s.", model_name, exc)
+                    time.sleep(1.5)
+                    continue
+                if "requests per day" in str(exc).lower() or "rpd" in str(exc).lower():
+                    _GROQ_RPD_COOLDOWN[model_name] = time.monotonic() + 120.0
+                logger.warning("Groq call failed on model %s: %s", model_name, exc)
+                break
+
+    try:
+        gemini_res = _call_gemini_fallback(
+            messages=messages,
+            temperature=config["temperature"],
+            max_tokens=max_tokens or config["max_tokens"],
+            json_mode=json_mode,
+        )
+        if gemini_res is not None:
+            logger.warning("Groq exhausted; served response via Gemini fallback.")
+            return gemini_res
+    except Exception as gemini_exc:
+        logger.warning("Gemini fallback failed: %s", gemini_exc)
 
     raise RuntimeError(f"All Groq models failed: {last_exc}")
+
+
+def _rate_limit_wait_seconds(exc: Exception) -> float | None:
+    """Return how long to wait if `exc` is a Groq 429 rate-limit error (capped at 20 s), else None."""
+    text = str(exc)
+    if "429" not in text and "rate_limit" not in text.lower():
+        return None
+    m = re.search(r"try again in\s*(?:(\d+)m)?\s*([\d.]+)\s*s", text)
+    if m:
+        wait = float(m.group(1) or 0) * 60 + float(m.group(2))
+    else:
+        wait = 5.0
+    if wait > 20:
+        return None
+    return wait + 0.5
+
+
+def _call_gemini_fallback(
+    messages: list[dict[str, str]],
+    temperature: float,
+    max_tokens: int,
+    json_mode: bool = True,
+) -> tuple[str, str] | None:
+    """Fallback to Gemini 2.5 Flash via REST API if GEMINI_API_KEY is set and Groq is exhausted."""
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not gemini_key:
+        return None
+    system_parts = [m["content"] for m in messages if m.get("role") == "system" and m.get("content")]
+    user_parts = [m["content"] for m in messages if m.get("role") != "system" and m.get("content")]
+    payload: dict[str, Any] = {
+        "contents": [{"role": "user", "parts": [{"text": "\n\n".join(user_parts)}]}],
+        "generationConfig": {
+            "temperature": temperature,
+            "maxOutputTokens": max(max_tokens, 1024),
+        },
+    }
+    if system_parts:
+        payload["systemInstruction"] = {"parts": [{"text": "\n\n".join(system_parts)}]}
+    if json_mode:
+        payload["generationConfig"]["responseMimeType"] = "application/json"
+
+    last_gem_exc: Exception | None = None
+    for gem_model in ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"):
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{gem_model}:generateContent?key={gemini_key}"
+        for attempt in range(2):
+            try:
+                req = urllib.request.Request(
+                    url,
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                text = (
+                    data.get("candidates", [{}])[0]
+                    .get("content", {})
+                    .get("parts", [{}])[0]
+                    .get("text", "")
+                )
+                if not text:
+                    raise RuntimeError(f"Empty response from {gem_model}")
+                return text, gem_model
+            except Exception as exc:
+                last_gem_exc = exc
+                if attempt == 0 and any(code in str(exc) for code in ("503", "429", "timeout")):
+                    time.sleep(1.5)
+                    continue
+                break
+    raise RuntimeError(f"Gemini fallback failed: {last_gem_exc}")
 
 
 def _translate_to_kannada(text: str, config: dict[str, Any], client: Groq | None = None) -> str:
