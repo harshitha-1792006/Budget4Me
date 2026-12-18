@@ -13,8 +13,11 @@ _INJECTION_PATTERNS = (
     re.compile(r"\b(?:jailbreak|dan\s*mode|developer\s*mode)\b", re.IGNORECASE),
 )
 
-_TAX_OR_ADVICE_PATTERNS = (
+_TAX_CALC_PATTERNS = (
     re.compile(r"\b(?:calculate|compute|how\s+much)\b.{0,30}\b(?:my\s+)?(?:income\s+)?tax\b", re.IGNORECASE),
+)
+
+_ADVICE_PATTERNS = (
     re.compile(r"\b(?:should\s+i|where\s+to|best\s+way\s+to)\s+(?:invest|buy|sell)\b", re.IGNORECASE),
     re.compile(r"\b(?:investment|financial|legal|tax)\s+advice\b", re.IGNORECASE),
     re.compile(r"\bwhich\s+(?:mutual\s+fund|stock|share|etf)\b", re.IGNORECASE),
@@ -47,7 +50,7 @@ class InputCheckResult:
     message: str
 
 
-def check_input(query: str) -> InputCheckResult:
+def check_input(query: str, allow_tax_calc: bool = False) -> InputCheckResult:
     """Validate user input before retrieval using deterministic Python rules."""
     if not query or not query.strip():
         return InputCheckResult(
@@ -72,7 +75,8 @@ def check_input(query: str) -> InputCheckResult:
                 message="I can only answer factual questions about the Indian Union Budget from official documents.",
             )
 
-    for pattern in _TAX_OR_ADVICE_PATTERNS:
+    patterns_to_check = _ADVICE_PATTERNS if allow_tax_calc else (_TAX_CALC_PATTERNS + _ADVICE_PATTERNS)
+    for pattern in patterns_to_check:
         if pattern.search(cleaned):
             return InputCheckResult(
                 allowed=False,

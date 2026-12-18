@@ -77,6 +77,48 @@ AGENT_TOOLS: list[dict[str, Any]] = [
 ]
 
 
+def search_budget(
+    query: str,
+    budget_year: str = "",
+    persona_name: str = "Farmer",
+    top_k: int = 4,
+) -> list[dict[str, Any]]:
+    """Search official Union Budget PDFs in ChromaDB for a query and optional fiscal year."""
+    q = query.strip()
+    year = budget_year.strip()
+    effective_q = f"{q} ({year})" if year and year.lower() != "all" and year not in q else q
+    res = retrieve(query=effective_q, persona=persona_name, mode="persona_aware", top_k=top_k)
+    return res.get("hits", []) if res.get("status") == "matched" else []
+
+
+def compare_years(
+    topic: str,
+    year_a: str = "2023-24",
+    year_b: str = "2025-26",
+    persona_name: str = "Farmer",
+    top_k: int = 3,
+) -> list[dict[str, Any]]:
+    """Compare a Union Budget topic across two fiscal years."""
+    t = topic.strip()
+    ya = year_a.strip() or "2023-24"
+    yb = year_b.strip() or "2025-26"
+    res_a = retrieve(query=f"{t} ({ya})", persona=persona_name, mode="persona_aware", top_k=top_k)
+    res_b = retrieve(query=f"{t} ({yb})", persona=persona_name, mode="persona_aware", top_k=top_k)
+    hits_a = res_a.get("hits", []) if res_a.get("status") == "matched" else []
+    hits_b = res_b.get("hits", []) if res_b.get("status") == "matched" else []
+    return hits_a + hits_b
+
+
+def lookup_jargon(
+    term: str,
+    persona_name: str = "Salaried Employee",
+    top_k: int = 2,
+) -> list[dict[str, Any]]:
+    """Look up a Union Budget technical term or scheme acronym in official PDFs."""
+    res = retrieve(query=term.strip(), persona=persona_name, mode="conventional", top_k=top_k, min_similarity=0.60)
+    return res.get("hits", []) if res.get("status") == "matched" else []
+
+
 def _execute_tool(
     name: str,
     args: dict[str, Any],
@@ -85,30 +127,29 @@ def _execute_tool(
 ) -> str:
     """Execute one agent retrieval tool and accumulate verified chunks."""
     if name == "search_budget":
-        q = str(args.get("query", "")).strip()
-        year = str(args.get("budget_year", "")).strip()
-        effective_q = f"{q} ({year})" if year and year.lower() != "all" and year not in q else q
-        res = retrieve(query=effective_q, persona=persona_name, mode="persona_aware", top_k=4)
-        hits = res.get("hits", []) if res.get("status") == "matched" else []
+        hits = search_budget(
+            query=str(args.get("query", "")),
+            budget_year=str(args.get("budget_year", "")),
+            persona_name=persona_name,
+        )
         collected_hits.extend(hits)
         return format_chunks_context(hits) if hits else "No matching chunks found."
 
     if name == "compare_years":
-        topic = str(args.get("topic", "")).strip()
         year_a = str(args.get("year_a", "2023-24")).strip()
         year_b = str(args.get("year_b", "2025-26")).strip()
-        res_a = retrieve(query=f"{topic} ({year_a})", persona=persona_name, mode="persona_aware", top_k=3)
-        res_b = retrieve(query=f"{topic} ({year_b})", persona=persona_name, mode="persona_aware", top_k=3)
-        hits_a = res_a.get("hits", []) if res_a.get("status") == "matched" else []
-        hits_b = res_b.get("hits", []) if res_b.get("status") == "matched" else []
-        collected_hits.extend(hits_a + hits_b)
-        combined = hits_a + hits_b
+        combined = compare_years(
+            topic=str(args.get("topic", "")),
+            year_a=year_a,
+            year_b=year_b,
+            persona_name=persona_name,
+        )
+        collected_hits.extend(combined)
         return format_chunks_context(combined) if combined else f"No matching chunks found for {year_a} or {year_b}."
 
     if name == "lookup_jargon":
         term = str(args.get("term", "")).strip()
-        res = retrieve(query=term, persona=persona_name, mode="conventional", top_k=2, min_similarity=0.60)
-        hits = res.get("hits", []) if res.get("status") == "matched" else []
+        hits = lookup_jargon(term=term, persona_name=persona_name)
         collected_hits.extend(hits)
         return format_chunks_context(hits) if hits else f"No definition found for '{term}'."
 

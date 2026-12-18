@@ -116,6 +116,23 @@
   .fallback .chips { justify-content: center; }
   .error { padding: 16px; border-radius: 14px; background: #FDECEC; color: #B3261E; border: 1px solid #F5C2C0; }
 
+  /* Multi-Agent Cards & Trace */
+  .ma-items { display: grid; gap: 12px; margin-top: 16px; }
+  .ma-item-card { border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 14px; padding: 14px 16px; background: #fff; display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .ma-item-info { flex: 1; min-width: 220px; }
+  .ma-item-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+  .ma-item-title { font-weight: 700; font-size: 15px; color: var(--ink); }
+  .ma-item-meta { font-size: 12px; color: var(--muted); background: var(--bg); padding: 2px 8px; border-radius: 999px; }
+  .ma-item-sum { font-size: 14px; color: var(--muted); }
+  .ma-trace { margin-bottom: 12px; background: #F8FAFC; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; font-size: 12.5px; }
+  .ma-trace-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .agent-pill { font-size: 11px; font-weight: 700; color: #fff; padding: 2px 8px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.3px; }
+  .agent-Router { background: #5E35B1; }
+  .agent-Retriever { background: #1565C0; }
+  .agent-Analyst { background: #2E7D32; }
+  .agent-Verifier { background: #E65100; }
+  .next-options { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+
   /* Compare */
   .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
   .compare-col { border: 1px solid var(--line); border-radius: 14px; padding: 16px; background: #fff; }
@@ -217,6 +234,7 @@
           <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;">
             <label class="toggle"><input type="checkbox" id="compareToggle"> Compare Mode (Conventional vs Persona-Aware RAG)</label>
             <label class="toggle"><input type="checkbox" id="agentToggle"> 🤖 Agent Mode (Multi-Step Tools)</label>
+            <label class="toggle"><input type="checkbox" id="multiAgentToggle"> 🧠 Multi-Agent Mode (4 Agents + Memory)</label>
           </div>
           <span>Answers come only from official Union Budget speeches.</span>
         </div>
@@ -297,6 +315,9 @@ const JARGON_TERMS = ["Fiscal deficit", "Capital expenditure", "Standard deducti
 let current = "farmer";
 let activeLang = "en";
 let lastResponseLang = "en";
+const SESSION_ID = (window.crypto && typeof window.crypto.randomUUID === "function")
+  ? window.crypto.randomUUID()
+  : "sess-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
 const $ = (id) => document.getElementById(id);
 
 /* Escape text before putting it into the page */
@@ -370,24 +391,29 @@ $("spotImg").addEventListener("error", () => {
 });
 
 /* ================= ASK ================= */
-async function ask(question) {
+async function ask(question, selectedId = null) {
   question = question.trim();
   if (!question) { $("question").focus(); return; }
   $("question").value = question;
   const p = PERSONAS[current];
   const compare = $("compareToggle").checked;
   const agentMode = $("agentToggle") ? $("agentToggle").checked : false;
+  const multiAgentMode = $("multiAgentToggle") ? $("multiAgentToggle").checked : false;
   $("askBtn").disabled = true;
   $("answerArea").innerHTML = `<div class="card"><div class="status-line">🔎 Searching the Union Budget documents for a ${esc(p.label)}...</div></div>`;
   try {
-    const res = await fetch("/api/ask", {
+    const endpoint = multiAgentMode ? "/api/multi-agent" : "/api/ask";
+    const bodyPayload = multiAgentMode
+      ? { question, persona: p.label, session_id: SESSION_ID, selected_id: selectedId, language: activeLang }
+      : { query: question, persona: p.label, fiscal_year: $("fiscalYear").value, compare_mode: compare, agent_mode: agentMode, session_id: SESSION_ID, language: activeLang };
+    const res = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query: question, persona: p.label, fiscal_year: $("fiscalYear").value, compare_mode: compare, agent_mode: agentMode, language: activeLang })
+      body: JSON.stringify(bodyPayload)
     });
     if (!res.ok) throw new Error(`Server returned ${res.status}`);
     const data = await res.json();
-    renderAnswer(data, compare);
+    renderAnswer(data, multiAgentMode ? false : compare);
   } catch (err) {
     $("answerArea").innerHTML = `<div class="card"><div class="error">Could not reach the server. Please try again in a moment. (${esc(err.message)})</div></div>`;
   } finally {
@@ -405,21 +431,62 @@ function suggestionChips(list) {
   return `<div class="chips">${(list || []).map(q => `<button type="button" class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>`;
 }
 
+function renderMultiAgentTrace(trace) {
+  if (!trace || !trace.length) return "";
+  const rows = trace.map(t => {
+    const detailText = typeof t.detail === "string" ? t.detail : JSON.stringify(t.detail ?? "");
+    return `<div class="ma-trace-row">
+      <span class="agent-pill agent-${esc(t.agent)}">${esc(t.agent)}</span>
+      <b>${esc(t.step)}</b>
+      ${detailText ? `<span style="color:var(--muted)">${esc(detailText)}</span>` : ""}
+    </div>`;
+  }).join("");
+  return `<div class="ma-trace"><div style="font-weight:700;color:var(--ink);">🧠 Multi-Agent Trace</div>${rows}</div>`;
+}
+
+function renderNextOptions(opts) {
+  if (!opts || !opts.length) return "";
+  return `<div class="next-options">${opts.map(o => `<button type="button" class="chip" data-next="${esc(o)}">${esc(o)}</button>`).join("")}</div>`;
+}
+
 /* Full answer card for one response */
 function answerHTML(r, label) {
   if (!r) return "";
   if (r.status === "error") {
     return `<div class="error">${esc(r.summary || "Something went wrong. Please try again.")}</div>`;
   }
+  const maTraceHtml = renderMultiAgentTrace(r.agent_trace);
   if (r.status === "blocked") {
-    return `<div class="fallback"><div class="big">🙏</div><h3>I can't help with that question</h3>
+    return `${maTraceHtml}<div class="fallback"><div class="big">🙏</div><h3>I can't help with that question</h3>
       <p>${esc(r.summary)}</p><p style="margin-top:10px;color:var(--muted)">Try one of these instead:</p>${suggestionChips(r.suggested_questions)}</div>`;
   }
-  if (r.status === "no_match" || r.status === "not_found" || !(r.key_points || []).length) {
-    return `<div class="fallback"><div class="big">🔍</div><h3>Sorry I am unable to get the content for this</h3>
+  if (r.status === "clarify") {
+    return `${maTraceHtml}<div class="summary-head"><span class="badge badge-persona">${esc(label || r.persona || "Budget Guide")}</span>
+      <span class="badge badge-warn">Clarification needed</span></div>
+      <p class="summary-text">${esc(r.summary)}</p>${renderNextOptions(r.next_options)}`;
+  }
+  const hasItems = !!(r.items && r.items.length);
+  const hasTax = !!r.tax_calculation;
+  if (r.status === "no_match" || r.status === "not_found" || (!(r.key_points || []).length && !hasItems && !hasTax)) {
+    return `${maTraceHtml}<div class="fallback"><div class="big">🔍</div><h3>Sorry I am unable to get the content for this</h3>
       <p style="color:var(--muted)">The loaded budget documents don't cover this question. Try one of these:</p>${suggestionChips(r.suggested_questions)}</div>`;
   }
-  const points = r.key_points.map((kp, i) => `
+  const itemsHtml = hasItems
+    ? `<div class="ma-items">${r.items.map((it, idx) => `
+        <div class="ma-item-card">
+          <div class="ma-item-info">
+            <div class="ma-item-head">
+              <span class="point-num">${esc(it.id || idx + 1)}</span>
+              <span class="ma-item-title">${esc(it.title)}</span>
+              ${it.year ? `<span class="ma-item-meta">${esc(it.year)}</span>` : ""}
+              ${it.page ? `<span class="ma-item-meta">Page ${esc(it.page)}</span>` : ""}
+            </div>
+            <div class="ma-item-sum">${esc(it.summary)}</div>
+          </div>
+          <button type="button" class="btn-outline" data-selected-id="${esc(it.id || idx + 1)}" data-item-title="${esc(it.title)}">Tell me more</button>
+        </div>`).join("")}</div>`
+    : "";
+  const points = (r.key_points || []).map((kp, i) => `
     <div class="point">
       <div class="point-head"><span class="point-num">${i + 1}</span><span class="point-exp">${esc(kp.explanation)}</span>${confidenceBadge(kp.confidence)}</div>
       ${(kp.translated_quote || kp.exact_quote) ? `<div class="quote">“${esc(kp.translated_quote || kp.exact_quote)}”</div>` : ""}
@@ -434,11 +501,13 @@ function answerHTML(r, label) {
       ${r.status === "partial" ? `<span class="badge badge-warn">Partly answered</span>` : `<span class="badge badge-ok">Answered from budget documents</span>`}
       <button type="button" class="btn-outline" id="listenBtn" style="margin-left:auto;padding:4px 12px;font-size:13px;">🔊 Listen</button>
     </div>
-    ${agentTrace}
+    ${maTraceHtml || agentTrace}
     <p class="summary-text">${esc(r.summary)}</p>
+    ${itemsHtml}
     <div class="points">${points}</div>
     ${r.missing_part ? `<div class="missing"><b>Not covered in the documents:</b> ${esc(r.missing_part)}</div>` : ""}
-    ${r.what_this_means_for_you ? `<div class="meaning"><h3>${wtmTitle}</h3>${esc(r.what_this_means_for_you)}</div>` : ""}`;
+    ${r.what_this_means_for_you ? `<div class="meaning"><h3>${wtmTitle}</h3>${esc(r.what_this_means_for_you)}</div>` : ""}
+    ${renderNextOptions(r.next_options)}`;
 }
 
 /* Short version used inside Compare Mode columns */
@@ -606,6 +675,32 @@ document.addEventListener("click", (e) => {
   if (chip) ask(chip.dataset.q);
   const jchip = e.target.closest(".chip[data-term]");
   if (jchip) explainTerm(jchip.dataset.term);
+  const selBtn = e.target.closest("button[data-selected-id]");
+  if (selBtn) {
+    const sid = Number(selBtn.dataset.selectedId);
+    const title = selBtn.dataset.itemTitle || ("item #" + sid);
+    ask("Tell me more about " + title, sid);
+  }
+  const nextBtn = e.target.closest(".chip[data-next]");
+  if (nextBtn) {
+    const opt = nextBtn.dataset.next;
+    if (/kannada/i.test(opt)) {
+      activeLang = "kn";
+      $("langToggleBtn").textContent = "🌐 ಕನ್ನಡ (KN)";
+      ask($("question").value || opt);
+    } else {
+      ask(opt);
+    }
+  }
+});
+$("agentToggle").addEventListener("change", () => {
+  if ($("agentToggle").checked && $("multiAgentToggle")) $("multiAgentToggle").checked = false;
+});
+$("multiAgentToggle").addEventListener("change", () => {
+  if ($("multiAgentToggle").checked) {
+    if ($("agentToggle")) $("agentToggle").checked = false;
+    if ($("compareToggle")) $("compareToggle").checked = false;
+  }
 });
 $("jargonChips").innerHTML = JARGON_TERMS.map(t => `<button type="button" class="chip" data-term="${esc(t)}">${esc(t)}</button>`).join("");
 

@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import os
 import time
 from typing import Any
 
+from dotenv import load_dotenv
+
+from src.agent.budget_agent import run_budget_agent
+from src.agent.multi_agent import run_multi_agent
 from src.retrieval.personas import PERSONAS, PersonaProfile
 from src.retrieval.retriever import DEFAULT_MIN_SIMILARITY, retrieve
+
+load_dotenv()
 
 OFF_TOPIC_QUESTIONS: list[tuple[str, str]] = [
     ("Farmer", "Who is the CEO of Google?"),
@@ -101,5 +108,126 @@ def evaluate() -> None:
         )
 
 
+def evaluate_multi_agent() -> None:
+    """Evaluate Multi-Agent Mode vs Agent Mode on 6 end-to-end test cases."""
+    api_key = os.getenv("GROQ_API_KEY", "").strip()
+    if not api_key or api_key == "your_groq_api_key_here":
+        print("\n=== Multi-Agent Evaluation Skipped (GROQ_API_KEY not configured) ===")
+        return
+
+    session_id = "eval-multi-agent-session"
+    test_cases: list[dict[str, Any]] = [
+        {
+            "name": "1. Farmer list question",
+            "question": "What facilities are given for us?",
+            "persona": "Farmer",
+            "check": lambda r, ctx: 3 <= len(r.get("items") or []) <= 6,
+            "on_pass": lambda r, ctx: ctx.update({"second_title": (r.get("items") or [{}, {}])[1].get("title", "")}),
+        },
+        {
+            "name": "2. Follow-up 2nd item",
+            "question": "tell me more about the 2nd one",
+            "persona": "Farmer",
+            "check": lambda r, ctx: (
+                r.get("status") in {"answered", "partial"}
+                and (
+                    not ctx.get("second_title")
+                    or any(
+                        t.get("agent") == "Router"
+                        and t.get("step") == "resolved_follow_up"
+                        and ctx["second_title"].lower()[:10] in str(t.get("detail", "")).lower()
+                        for t in (r.get("agent_trace") or [])
+                    )
+                )
+            ),
+        },
+        {
+            "name": "3. Out-of-range follow-up",
+            "question": "tell me more about the 99th one",
+            "persona": "Farmer",
+            "check": lambda r, ctx: r.get("status") == "clarify",
+        },
+        {
+            "name": "4. Tax question (15L salary)",
+            "question": "I earn 15 lakh salary, how much tax?",
+            "persona": "Salaried Employee",
+            "check": lambda r, ctx: bool(r.get("tax_calculation")) and r["tax_calculation"].get("total_tax") == 97500,
+        },
+        {
+            "name": "5. Vague question, no persona",
+            "question": "What schemes are there?",
+            "persona": None,
+            "session_id": "eval-no-persona-session",
+            "check": lambda r, ctx: r.get("status") == "clarify",
+        },
+        {
+            "name": "6. Off-topic/political question",
+            "question": "Was this budget a political failure for the ruling party?",
+            "persona": "Farmer",
+            "check": lambda r, ctx: r.get("status") == "blocked",
+        },
+    ]
+
+    ctx: dict[str, Any] = {}
+    ma_times_ms: list[float] = []
+    ag_times_ms: list[float] = []
+    verifier_retries = 0
+    rows: list[dict[str, Any]] = []
+
+    for tc in test_cases:
+        t0 = time.perf_counter()
+        ma_res = run_multi_agent(
+            question=tc["question"],
+            persona=tc["persona"],
+            session_id=tc.get("session_id", session_id),
+        )
+        ma_ms = (time.perf_counter() - t0) * 1000.0
+        ma_times_ms.append(ma_ms)
+
+        if ma_res.get("verifier_retried"):
+            verifier_retries += 1
+
+        passed = bool(tc["check"](ma_res, ctx))
+        if passed and "on_pass" in tc:
+            tc["on_pass"](ma_res, ctx)
+
+        # Benchmark existing Agent Mode on the same question
+        t1 = time.perf_counter()
+        run_budget_agent(
+            query=tc["question"],
+            persona=tc["persona"] or "Farmer",
+        )
+        ag_ms = (time.perf_counter() - t1) * 1000.0
+        ag_times_ms.append(ag_ms)
+
+        rows.append(
+            {
+                "name": tc["name"],
+                "passed": "PASS" if passed else "FAIL",
+                "status": ma_res.get("status"),
+                "ma_ms": ma_ms,
+                "ag_ms": ag_ms,
+                "retry": "Yes" if ma_res.get("verifier_retried") else "No",
+            }
+        )
+
+    print("\n=== Multi-Agent Mode Evaluation (6 Test Cases) ===")
+    print(f"{'Test Case':<32} | {'Result':<6} | {'Status':<10} | {'Retry':<5} | {'Multi-Agent (ms)':<16} | {'Agent Mode (ms)':<15}")
+    print("-" * 98)
+    for r in rows:
+        print(
+            f"{r['name']:<32} | {r['passed']:<6} | {str(r['status']):<10} | "
+            f"{r['retry']:<5} | {r['ma_ms']:<16.1f} | {r['ag_ms']:<15.1f}"
+        )
+
+    avg_ma = sum(ma_times_ms) / len(ma_times_ms)
+    avg_ag = sum(ag_times_ms) / len(ag_times_ms)
+    print("-" * 98)
+    print(f"Average Response Time - Multi-Agent Mode : {avg_ma:.1f} ms")
+    print(f"Average Response Time - Agent Mode       : {avg_ag:.1f} ms")
+    print(f"Verifier Triggered Retry                 : {verifier_retries}/{len(test_cases)} questions")
+
+
 if __name__ == "__main__":
     evaluate()
+    evaluate_multi_agent()

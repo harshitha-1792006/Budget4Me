@@ -13,6 +13,7 @@ from typing import Any
 from dotenv import load_dotenv
 
 from src.agent.budget_agent import run_budget_agent
+from src.agent.multi_agent import run_multi_agent
 from src.generation.llm_client import explain_jargon, generate_answer, generate_impact_card
 from src.ingest.loader import BUDGET_YEAR_MAP
 
@@ -175,6 +176,28 @@ class ArthaHandler(BaseHTTPRequestHandler):
             language = str(body.get("language", "auto")).strip()
             result = _safe_generate(run_budget_agent, query=query, persona=persona, language=language)
             self._send_json({"primary": result, "conventional": None})
+            return
+
+        if path == "/api/multi-agent":
+            question = str(body.get("question", body.get("query", "")))
+            persona = body.get("persona")
+            session_id = body.get("session_id")
+            selected_id = body.get("selected_id")
+            language = str(body.get("language", "auto")).strip()
+            if selected_id is not None:
+                try:
+                    selected_id = int(selected_id)
+                except (TypeError, ValueError):
+                    selected_id = None
+            result = _safe_generate(
+                run_multi_agent,
+                question=question,
+                persona=persona,
+                session_id=str(session_id) if session_id else None,
+                selected_id=selected_id,
+                language=language,
+            )
+            self._send_json(result)
             return
 
         if path == "/api/jargon":
