@@ -15,14 +15,17 @@ from groq import Groq
 
 from src.agent.budget_agent import compare_years, lookup_jargon, search_budget
 from src.generation.llm_client import (
+    _DEVANAGARI_RE,
     _KANNADA_RE,
-    _ROMAN_KANNADA_RE,
     _call_groq,
+    _localize_verified_response,
+    _no_match_for_lang,
     _parse_json_response,
     _translate_to_english,
-    _translate_to_kannada,
+    _translate_to_target,
     detect_language,
     get_llm_config,
+    needs_english_translation,
 )
 from src.guardrails.input_guard import check_input
 from src.guardrails.output_guard import verify_output
@@ -482,12 +485,18 @@ def _run_analyst(
 ) -> tuple[dict[str, Any], str]:
     """Agent 3 (Analyst): Write persona-specific grounded JSON answer citing [C1], [C2]..."""
     context = _format_cited_chunks(hits[:ANALYST_MAX_CHUNKS])
-    lang_note = (
-        "Write summary, item summaries, key_point explanations, translated_quote, and what_this_means_for_you in simple KANNADA (ಕನ್ನಡ) script. "
-        "Keep document_name, page_number, exact_quote, and confidence in English."
-        if resp_lang == "kn"
-        else "Write the response in clear, simple English."
-    )
+    if resp_lang == "kn":
+        lang_note = (
+            "Write summary, item summaries, key_point explanations, translated_quote, and what_this_means_for_you in simple KANNADA (ಕನ್ನಡ) script. "
+            "Keep document_name, page_number, exact_quote, and confidence in English."
+        )
+    elif resp_lang == "hi":
+        lang_note = (
+            "Write summary, item summaries, key_point explanations, translated_quote, and what_this_means_for_you in simple HINDI (हिंदी, Devanagari script). "
+            "Keep document_name, page_number, exact_quote, and confidence in English."
+        )
+    else:
+        lang_note = "Write the response in clear, simple English."
 
     if intent == "list":
         intent_instructions = (
@@ -645,8 +654,13 @@ def run_multi_agent(
     guard = check_input(question, allow_tax_calc=True)
     if not guard.allowed:
         agent_trace.append({"agent": "Router", "step": "input_guard_blocked", "detail": guard.reason})
-        msg = _translate_to_kannada(guard.message, config, client) if resp_lang == "kn" else guard.message
-        suggestions = list(get_persona_profile(retrieval_persona).suggested_questions)
+        msg = _translate_to_target(guard.message, resp_lang, config, client) if resp_lang in {"kn", "hi"} else guard.message
+        raw_sugg = list(get_persona_profile(retrieval_persona).suggested_questions)
+        suggestions = (
+            [_translate_to_target(q, resp_lang, config, client) for q in raw_sugg]
+            if resp_lang in {"kn", "hi"}
+            else raw_sugg
+        )
         return {
             "status": "blocked",
             "block_reason": guard.reason,
@@ -672,11 +686,7 @@ def run_multi_agent(
         raise RuntimeError("GROQ_API_KEY is not configured in .env.")
     groq_client = client or Groq(api_key=api_key)
 
-    search_question = (
-        _translate_to_english(question, config, groq_client)
-        if (_KANNADA_RE.search(question) or _ROMAN_KANNADA_RE.search(question))
-        else question
-    )
+    search_question = _translate_to_english(question, config, groq_client) if needs_english_translation(question) else question
 
     # 2. Router Agent
     route, model_used = _run_router(
@@ -718,8 +728,8 @@ def run_multi_agent(
     # Handle off-topic from Router
     if intent == "off_topic":
         msg = "I only answer factual questions about the Indian Union Budget from official documents."
-        if resp_lang == "kn":
-            msg = _translate_to_kannada(msg, config, groq_client)
+        if resp_lang in {"kn", "hi"}:
+            msg = _translate_to_target(msg, resp_lang, config, groq_client)
         return {
             "status": "blocked",
             "block_reason": "off_topic",
@@ -753,8 +763,8 @@ def run_multi_agent(
             "Which citizen group are you asking for — Farmer, Student, Salaried Employee, "
             "Senior Citizen, MSME Owner, or Women Entrepreneur?"
         )
-        if resp_lang == "kn":
-            clarify_q = _translate_to_kannada(clarify_q, config, groq_client)
+        if resp_lang in {"kn", "hi"}:
+            clarify_q = _translate_to_target(clarify_q, resp_lang, config, groq_client)
         agent_trace.append({"agent": "Analyst", "step": "asked_clarifying_question", "detail": clarify_q})
         return {
             "status": "clarify",
@@ -799,8 +809,8 @@ def run_multi_agent(
                 {"agent": "Router", "step": "used_conversation_memory", "detail": f"{target_item.get('title')} ({target_item.get('year') or 'all years'})"}
             )
         if clarify_err:
-            if resp_lang == "kn":
-                clarify_err = _translate_to_kannada(clarify_err, config, groq_client)
+            if resp_lang in {"kn", "hi"}:
+                clarify_err = _translate_to_target(clarify_err, resp_lang, config, groq_client)
             agent_trace.append({"agent": "Router", "step": "follow_up_out_of_range", "detail": clarify_err})
             return {
                 "status": "clarify",
@@ -875,7 +885,12 @@ def run_multi_agent(
     )
 
     if not hits:
-        suggestions = list(get_persona_profile(retrieval_persona).suggested_questions)
+        raw_sugg = list(get_persona_profile(retrieval_persona).suggested_questions)
+        suggestions = (
+            [_translate_to_target(q, resp_lang, config, groq_client) for q in raw_sugg]
+            if resp_lang in {"kn", "hi"}
+            else raw_sugg
+        )
         return {
             "status": "no_match",
             "mode": "multi_agent",
@@ -883,7 +898,7 @@ def run_multi_agent(
             "persona": persona_name,
             "language": resp_lang,
             "model_used": model_used,
-            "summary": NO_MATCH_MESSAGE_KN if resp_lang == "kn" else NO_MATCH_MESSAGE,
+            "summary": _no_match_for_lang(resp_lang),
             "items": [],
             "key_points": [],
             "missing_part": None,
@@ -1036,11 +1051,12 @@ def run_multi_agent(
                 }
             ]
 
-    if resp_lang == "kn":
-        if verified.get("summary") and not _KANNADA_RE.search(verified["summary"]):
-            verified["summary"] = _translate_to_kannada(verified["summary"], config, groq_client)
-        if verified.get("what_this_means_for_you") and not _KANNADA_RE.search(verified["what_this_means_for_you"]):
-            verified["what_this_means_for_you"] = _translate_to_kannada(verified["what_this_means_for_you"], config, groq_client)
+    verified = _localize_verified_response(verified, resp_lang, config, groq_client)
+    if resp_lang in {"kn", "hi"} and verified.get("items"):
+        script_re = _KANNADA_RE if resp_lang == "kn" else _DEVANAGARI_RE
+        for it in verified["items"]:
+            if it.get("summary") and not script_re.search(it["summary"]):
+                it["summary"] = _translate_to_target(it["summary"], resp_lang, config, groq_client)
 
     verified["agent_trace"] = agent_trace
     verified["verifier_retried"] = verifier_retried

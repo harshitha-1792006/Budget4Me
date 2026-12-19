@@ -55,13 +55,28 @@
   .spot-text p { font-size: 17px; color: var(--muted); max-width: 520px; }
   .spot-interests { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
   .spot-interests span { border: 1px solid var(--accent); color: var(--accent-dark); background: #fff; font-size: 13px; padding: 3px 10px; border-radius: 999px; }
-  .spot-art { background: var(--soft); display: grid; place-items: center; min-height: 300px; position: relative; }
-  .spot-art img { width: 100%; height: 100%; max-height: 340px; object-fit: contain; padding: 16px; }
+  .spot-art { background: var(--soft); display: grid; place-items: center; min-height: 300px; position: relative; overflow: hidden; }
+  .spot-art-media { position: relative; width: 100%; height: 320px; display: grid; place-items: center; padding: 16px; }
+  .spot-art-media img, .spot-art-media video {
+    width: 100%; height: 100%; max-height: 288px; object-fit: contain;
+    border-radius: 18px;
+  }
   .spot-art .emoji-art { font-size: 150px; line-height: 1; display: none; }
+  .replay-btn {
+    position: absolute; right: 14px; bottom: 14px; z-index: 6;
+    background: rgba(255, 255, 255, 0.92); color: var(--accent-dark);
+    border: 1.5px solid var(--accent); border-radius: 999px;
+    padding: 5px 12px; font-size: 12.5px; font-weight: 600;
+  }
+  .replay-btn:hover { background: #fff; }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
 
   /* ---------- Persona selector ---------- */
   .section-title { font-size: 18px; font-weight: 600; margin: 28px 0 12px; color: var(--ink); }
-  .personas { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+  .personas { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 12px; }
   .persona-btn { background: var(--card); border: 2px solid var(--line); border-radius: 18px; padding: 14px 8px; display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--ink); }
   .persona-btn .avatar { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; font-size: 34px; overflow: hidden; border: 3px solid transparent; }
   .persona-btn .avatar img { width: 100%; height: 100%; object-fit: cover; }
@@ -159,6 +174,18 @@
   footer .wrap { padding-top: 18px; padding-bottom: 18px; font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 
   .hidden { display: none !important; }
+  .source-link { color: var(--accent-dark); font-weight: 600; text-decoration: none; margin-left: 8px; }
+  .source-link:hover { text-decoration: underline; }
+  .print-only-meta { display: none; font-size: 13px; color: var(--muted); margin-bottom: 12px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+
+  @media print {
+    body { background: #fff !important; background-image: none !important; }
+    .topbar, .spotlight, .personas, .section-title, .main > div > .card:first-child, .side, footer, #listenBtn, #printPdfBtn, .next-options, .chips, .source-link { display: none !important; }
+    .main { display: block !important; margin: 0 !important; }
+    .wrap { max-width: 100% !important; padding: 0 !important; }
+    #answerArea .card { border: none !important; padding: 0 !important; }
+    .print-only-meta { display: block !important; }
+  }
 
   @media (max-width: 960px) {
     .spotlight { grid-template-columns: 1fr; }
@@ -183,7 +210,8 @@
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-      <button id="langToggleBtn" class="btn-outline" type="button" title="Switch English / Kannada">🌐 EN / ಕನ್ನಡ</button>
+      <button id="langToggleBtn" class="btn-outline" type="button" title="Switch English / Kannada / Hindi">🌐 EN / ಕನ್ನಡ / हिंदी</button>
+      <button id="muteGreetBtn" class="btn-outline" type="button" title="Mute / Unmute voice greeting">🔊</button>
       <label class="fy">Fiscal Year
         <select id="fiscalYear">
           <option value="all">All Loaded Budgets</option>
@@ -210,8 +238,13 @@
       <div class="spot-interests" id="spotInterests"></div>
     </div>
     <div class="spot-art">
-      <img id="spotImg" src="/images/farmer.png" alt="Farmer illustration">
+      <div class="sr-only" id="spotBubble" aria-live="polite"></div>
+      <div class="spot-art-media">
+        <video id="spotVideo" class="hidden" muted playsinline preload="metadata" poster="/images/farmer.png"></video>
+        <img id="spotImg" src="/images/farmer.png" alt="Farmer illustration">
+      </div>
       <div class="emoji-art" id="spotEmoji">👨‍🌾</div>
+      <button type="button" class="replay-btn" id="replayGreetBtn" title="Replay greeting">▶ Replay</button>
     </div>
   </section>
 
@@ -225,8 +258,8 @@
       <h2 class="section-title">Ask the Budget</h2>
       <div class="card">
         <form class="ask-row" id="askForm">
-          <input id="question" type="text" maxlength="600" autocomplete="off" placeholder="Type your question in English or ಕನ್ನಡ...">
-          <button class="btn-outline" id="micBtn" type="button" title="Speak your question (English or Kannada)">🎤</button>
+          <input id="question" type="text" maxlength="600" autocomplete="off" placeholder="Type your question in English, ಕನ್ನಡ, or हिंदी...">
+          <button class="btn-outline" id="micBtn" type="button" title="Speak your question (English, Kannada, or Hindi)">🎤</button>
           <button class="btn" id="askBtn" type="submit">Ask</button>
         </form>
         <div class="chips" id="exampleChips"></div>
@@ -279,36 +312,51 @@
    label  = exact name the server expects
    image  = put the picture in ui/images/ with this file name          */
 const PERSONAS = {
-  farmer:   { label: "Farmer", emoji: "👨‍🌾", image: "farmer.png",
+  farmer:   { label: "Farmer", labelKn: "ರೈತ", labelHi: "किसान", gender: "male", emoji: "👨‍🌾", image: "farmer.png", video: "farmer.mp4",
               bg: "#E8F5E9", accent: "#2E7D32", dark: "#1B5E20", soft: "#C8E6C9", icon: "🌾",
               kicker: "Kisan Corner", line: "Here is what the Union Budget means for your farm, crops and loans.",
               interests: ["Kisan Credit Card", "Irrigation", "Crop support", "PM-KISAN", "Dairy & Fisheries"],
               examples: ["What support is there for farm loans?", "What is announced for Kisan Credit Card?", "What irrigation schemes are mentioned for farmers?", "What is there for pulses and oilseeds?"] },
-  student:  { label: "Student", emoji: "🧑‍🎓", image: "student.png",
+  student:  { label: "Student", labelKn: "ವಿದ್ಯಾರ್ಥಿ", labelHi: "छात्र", gender: "female", emoji: "🧑‍🎓", image: "student.png", video: "student.mp4",
               bg: "#E3F2FD", accent: "#1565C0", dark: "#0D47A1", soft: "#BBDEFB", icon: "📚",
               kicker: "Campus Corner", line: "Here is what the Union Budget means for your studies, skills and career.",
               interests: ["Education loans", "Skilling", "Internships", "Higher education", "Scholarships"],
               examples: ["What skilling and internship schemes are there for students?", "What education loan support is announced?", "Are new seats proposed in medical colleges?", "What is announced for IITs and universities?"] },
-  salaried: { label: "Salaried Employee", emoji: "👨‍💼", image: "salaried.png",
+  salaried: { label: "Salaried Employee", labelKn: "ವೇತನದಾರ ಉದ್ಯೋಗಿ", labelHi: "वेतनभोगी कर्मचारी", gender: "female", emoji: "👨‍💼", image: "salaried.png", video: "salaried.mp4",
               bg: "#EDE7F6", accent: "#5E35B1", dark: "#4527A0", soft: "#D1C4E9", icon: "💼",
               kicker: "Salary Corner", line: "Here is what the Union Budget means for your income tax and savings.",
               interests: ["Income tax slabs", "Standard deduction", "Rebate", "TDS", "NPS & EPFO"],
               examples: ["What are the new income tax slabs?", "What changed in the standard deduction?", "What is the tax rebate limit in 2025-26?", "What announcements affect NPS or EPFO?"] },
-  senior:   { label: "Senior Citizen", emoji: "👴", image: "senior.png",
+  senior:   { label: "Senior Citizen", labelKn: "ಹಿರಿಯ ನಾಗರಿಕ", labelHi: "वरिष्ठ नागरिक", gender: "male", emoji: "👴", image: "senior.png", video: "senior.mp4",
               bg: "#FFF3E0", accent: "#E65100", dark: "#BF360C", soft: "#FFE0B2", icon: "🏥",
               kicker: "Senior Corner", line: "Here is what the Union Budget means for your pension, health and savings.",
               interests: ["Pension", "TDS on interest", "Healthcare", "Ayushman Bharat", "Savings schemes"],
               examples: ["What tax relief is there for senior citizens on interest income?", "What healthcare benefits are there for senior citizens?", "What is announced about pension?", "Are there changes for citizens above 75 years?"] },
-  msme:     { label: "MSME Owner", emoji: "🧑‍🏭", image: "msme.png",
+  msme:     { label: "Small Business / MSME Owner", labelKn: "ಸಣ್ಣ ವ್ಯಾಪಾರಿ / ಎಂಎಸ್‌ಎಂಇ ಮಾಲೀಕ", labelHi: "छोटे व्यवसायी / एमएसएमई मालिक", gender: "male", emoji: "🧑‍🏭", image: "msme.png", video: "msme.mp4",
               bg: "#E0F2F1", accent: "#00695C", dark: "#004D40", soft: "#B2DFDB", icon: "🏭",
               kicker: "Business Corner", line: "Here is what the Union Budget means for your business, credit and growth.",
-              interests: ["Credit guarantee", "Mudra loans", "MSME limits", "TReDS", "Startups"],
+              interests: ["Credit guarantee", "Mudra loans", "Small business", "Traders", "Startups"],
               examples: ["What credit guarantee support is there for MSMEs?", "How have MSME classification limits changed?", "What is announced for Mudra loans?", "What compliance support is there for small businesses?"] },
-  women:    { label: "Women Entrepreneur", emoji: "👩‍💼", image: "women.png",
+  women:    { label: "Women Entrepreneur", labelKn: "ಮಹಿಳಾ ಉದ್ಯಮಿ", labelHi: "महिला उद्यमी", gender: "female", emoji: "👩‍💼", image: "women.png", video: "women.mp4",
               bg: "#FCE4EC", accent: "#AD1457", dark: "#880E4F", soft: "#F8BBD0", icon: "🌸",
               kicker: "Nari Shakti Corner", line: "Here is what the Union Budget means for your enterprise and growth.",
               interests: ["Women-led enterprises", "SHGs", "Lakhpati Didi", "Term loans", "Stand-Up India"],
-              examples: ["What schemes are there for women entrepreneurs and SHGs?", "What is mentioned about Lakhpati Didi?", "What term loans are announced for women?", "What support is there for working women?"] }
+              examples: ["What schemes are there for women entrepreneurs and SHGs?", "What is mentioned about Lakhpati Didi?", "What term loans are announced for women?", "What support is there for working women?"] },
+  teacher:  { label: "Teacher", labelKn: "ಶಿಕ್ಷಕರು", labelHi: "शिक्षक", gender: "female", emoji: "👩‍🏫", image: "teacher.png", video: "teacher.mp4",
+              bg: "#FFF8E1", accent: "#E65100", dark: "#BF360C", soft: "#FFECB3", icon: "📘",
+              kicker: "Educator Corner", line: "Here is what the Union Budget means for your school, students and teaching.",
+              interests: ["Atal Tinkering Labs", "PM SHRI", "Digital learning", "Anganwadi", "Skilling"],
+              examples: ["What is announced for Atal Tinkering Labs and broadband connectivity in government schools?", "What digital learning, e-content, or Bharatiya Bhasha Pustak initiatives are proposed for schools?", "What training or skilling support is announced for teachers, youth, and anganwadi workers?"] },
+  govt:     { label: "Government Employee", labelKn: "ಸರ್ಕಾರಿ ನೌಕರರು", labelHi: "सरकारी कर्मचारी", gender: "male", emoji: "🏛️", image: "govt.png", video: "govt.mp4",
+              bg: "#E8EAF6", accent: "#283593", dark: "#1A237E", soft: "#C5CAE9", icon: "🏛️",
+              kicker: "Public Service Corner", line: "Here is what the Union Budget means for your salary, pension and NPS.",
+              interests: ["NPS & Pension", "Income tax slabs", "Standard deduction", "TDS relief", "NPS Vatsalya"],
+              examples: ["What are the new income tax slabs and standard deduction for salaried and government employees?", "What is announced for NPS, pension, or NPS Vatsalya in the Union Budget?", "What tax rebate or TDS relief is proposed for salaried taxpayers?"] },
+  gig:      { label: "Daily Wage / Gig Worker", labelKn: "ದಿನಗೂಲಿ / ಗಿಗ್ ಕಾರ್ಮಿಕ", labelHi: "दैनिक वेतन / गिग वर्कर", gender: "male", emoji: "👷", image: "worker.png", video: "worker.mp4",
+              bg: "#FBE9E7", accent: "#D84315", dark: "#BF360C", soft: "#FFCCBC", icon: "🛠️",
+              kicker: "Shramik Corner", line: "Here is what the Union Budget means for your social security, health and livelihood.",
+              interests: ["e-Shram", "Gig workers", "PM Jan Arogya", "PM SVANidhi", "Housing"],
+              examples: ["What social security, identity cards, or e-Shram registration is announced for gig workers of online platforms?", "What PM Jan Arogya Yojana healthcare coverage is provided for gig workers and unorganised workers?", "What PM SVANidhi or housing support is announced for street vendors and urban workers?"] }
 };
 const JARGON_TERMS = ["Fiscal deficit", "Capital expenditure", "Standard deduction", "TDS", "MSP", "Credit guarantee"];
 
@@ -352,6 +400,232 @@ function buildPersonaGrid() {
   });
 }
 
+function getLocalizedPersonaLabel(p, lang) {
+  if (lang === "kn") return p.labelKn || p.label;
+  if (lang === "hi") return p.labelHi || p.label;
+  return p.label;
+}
+
+function getTimeGreeting(lang) {
+  const h = new Date().getHours();
+  if (lang === "kn") {
+    if (h >= 5 && h < 12) return "ಶುಭೋದಯ";
+    if (h >= 12 && h < 17) return "ಶುಭ ಮಧ್ಯಾಹ್ನ";
+    return "ಶುಭ ಸಂಜೆ";
+  }
+  if (lang === "hi") {
+    if (h >= 5 && h < 12) return "सुप्रभात";
+    if (h >= 12 && h < 17) return "शुभ दोपहर";
+    return "शुभ संध्या";
+  }
+  if (h >= 5 && h < 12) return "Good morning";
+  if (h >= 12 && h < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+function getFullGreetingText(lang, p) {
+  const g = getTimeGreeting(lang);
+  const name = getLocalizedPersonaLabel(p, lang);
+  if (lang === "kn") return `${g}, ${name}! ಇಂದು ನಾನು ನಿಮಗೆ ಹೇಗೆ ಸಹಾಯ ಮಾಡಬಹುದು?`;
+  if (lang === "hi") return `${g}, ${name}! आज मैं आपकी क्या मदद कर सकता हूँ?`;
+  return `${g}, ${name}! How can I help you today?`;
+}
+
+let greetMuted = false;
+try { greetMuted = localStorage.getItem("artha_greet_muted") === "1"; } catch (_) {}
+let _typingTimer = null;
+let _bubbleFadeTimer = null;
+let _greetAudio = new Audio();
+let _greetAudioUrl = null;
+let _greetToken = 0;
+let _audioUnlocked = false;
+let _pendingAudioUrl = null;
+
+function _unlockAudioOnce() {
+  if (_audioUnlocked) return;
+  _audioUnlocked = true;
+  if (_pendingAudioUrl && !greetMuted) {
+    const u = _pendingAudioUrl;
+    _pendingAudioUrl = null;
+    _greetAudio.src = u;
+    _greetAudio.volume = 1;
+    _greetAudio.play().catch(() => {});
+  }
+}
+document.addEventListener("pointerdown", _unlockAudioOnce, { once: true });
+document.addEventListener("keydown", _unlockAudioOnce, { once: true });
+
+function updateMuteBtn() {
+  const btn = $("muteGreetBtn");
+  if (btn) btn.textContent = greetMuted ? "🔇" : "🔊";
+}
+
+function showPosterImage() {
+  const v = $("spotVideo"), img = $("spotImg"), emo = $("spotEmoji");
+  if (v) {
+    try { v.pause(); } catch (_) {}
+    v.classList.add("hidden");
+  }
+  if (img && img.dataset.broken !== "1") {
+    img.style.display = "";
+    if (emo) emo.style.display = "none";
+  } else if (emo) {
+    emo.style.display = "block";
+  }
+}
+
+function stopGreeting() {
+  _greetToken++;
+  _pendingAudioUrl = null;
+  if (_greetAudio) {
+    try { _greetAudio.pause(); _greetAudio.currentTime = 0; } catch (_) {}
+  }
+  if (_greetAudioUrl) {
+    try { URL.revokeObjectURL(_greetAudioUrl); } catch (_) {}
+    _greetAudioUrl = null;
+  }
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  showPosterImage();
+}
+
+function startPersonaVideo(p, token, targetDurationSec = 0) {
+  const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const v = $("spotVideo"), img = $("spotImg"), emo = $("spotEmoji");
+  if (!v || !p.video || reduceMotion) {
+    showPosterImage();
+    return;
+  }
+  v.poster = `/images/${p.image}`;
+  const targetSrc = `/videos/${p.video}`;
+  if (!v.src.endsWith(targetSrc)) v.src = targetSrc;
+  v.classList.remove("hidden");
+  if (img) img.style.display = "none";
+  if (emo) emo.style.display = "none";
+
+  const applyRateAndPlay = () => {
+    if (token !== _greetToken) return;
+    let rate = 1.0;
+    let shouldLoop = false;
+    if (targetDurationSec > 0 && isFinite(v.duration) && v.duration > 0.2) {
+      const ratio = v.duration / targetDurationSec;
+      if (ratio >= 0.72 && ratio <= 1.38) {
+        rate = ratio;
+        shouldLoop = false;
+      } else {
+        rate = 1.0;
+        shouldLoop = targetDurationSec > v.duration;
+      }
+    }
+    v.loop = shouldLoop;
+    v.playbackRate = rate;
+    v.onended = () => { if (token === _greetToken && !v.loop) showPosterImage(); };
+    v.onerror = () => { if (token === _greetToken) showPosterImage(); };
+    try {
+      v.currentTime = 0;
+      v.play().catch(() => showPosterImage());
+    } catch (_) {
+      showPosterImage();
+    }
+  };
+
+  if (v.readyState >= 1) {
+    applyRateAndPlay();
+  } else {
+    v.onloadedmetadata = () => applyRateAndPlay();
+  }
+}
+
+async function playTalkingGreeting() {
+  stopGreeting();
+  const token = _greetToken;
+  const p = PERSONAS[current];
+  const localizedName = getLocalizedPersonaLabel(p, activeLang);
+  const fullText = getFullGreetingText(activeLang, p);
+  $("spotGreeting").textContent = `${getTimeGreeting(activeLang)}, ${localizedName}!`;
+  const srEl = $("spotBubble");
+  if (srEl) srEl.textContent = fullText;
+
+  // Preload video metadata while TTS is fetched so both start together
+  const v = $("spotVideo");
+  if (v && p.video) {
+    v.poster = `/images/${p.image}`;
+    const targetSrc = `/videos/${p.video}`;
+    if (!v.src.endsWith(targetSrc)) v.src = targetSrc;
+  }
+  showPosterImage();
+
+  if (greetMuted) {
+    startPersonaVideo(p, token, 0);
+    return;
+  }
+
+  const speakGreetingFallback = () => {
+    if (!("speechSynthesis" in window) || token !== _greetToken) {
+      startPersonaVideo(p, token, 0);
+      return;
+    }
+    try {
+      const u = new SpeechSynthesisUtterance(fullText);
+      u.volume = 1;
+      u.lang = activeLang === "kn" ? "kn-IN" : (activeLang === "hi" ? "hi-IN" : "en-IN");
+      u.onstart = () => { if (token === _greetToken) startPersonaVideo(p, token, Math.max(2.5, fullText.length * 0.075)); };
+      u.onend = () => { if (token === _greetToken) showPosterImage(); };
+      u.onerror = () => { if (token === _greetToken) showPosterImage(); };
+      window.speechSynthesis.speak(u);
+    } catch (_) {
+      startPersonaVideo(p, token, 0);
+    }
+  };
+
+  try {
+    const res = await fetch("/api/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: fullText, language: activeLang, gender: p.gender || "female" })
+    });
+    if (!res.ok || token !== _greetToken) {
+      if (token === _greetToken) speakGreetingFallback();
+      return;
+    }
+    const blob = await res.blob();
+    if (token !== _greetToken) return;
+    const url = URL.createObjectURL(blob);
+    _greetAudioUrl = url;
+    _greetAudio.src = url;
+    _greetAudio.volume = 1;
+
+    let videoStarted = false;
+    _greetAudio.onplaying = () => {
+      if (token === _greetToken && !videoStarted) {
+        videoStarted = true;
+        const dur = isFinite(_greetAudio.duration) ? _greetAudio.duration : 0;
+        startPersonaVideo(p, token, dur);
+      }
+    };
+    _greetAudio.onended = () => {
+      if (token === _greetToken) showPosterImage();
+    };
+    _greetAudio.onerror = () => {
+      if (token === _greetToken) speakGreetingFallback();
+    };
+    await _greetAudio.play().catch(() => {
+      if (token !== _greetToken) return;
+      if (!_audioUnlocked) {
+        _pendingAudioUrl = url;
+        startPersonaVideo(p, token, 0);
+      } else {
+        speakGreetingFallback();
+      }
+    });
+  } catch (_) {
+    if (token === _greetToken) speakGreetingFallback();
+  }
+}
+
+function updateSpotlightGreeting() {
+  playTalkingGreeting();
+}
+
 /* Switch picture, greeting, colours and examples (instant, no animation) */
 function selectPersona(key) {
   current = key;
@@ -363,17 +637,16 @@ function selectPersona(key) {
   root.setProperty("--soft", p.soft);
   root.setProperty("--pattern", patternFor(p));
 
-  $("spotKicker").textContent = p.kicker;
-  $("spotGreeting").textContent = `Hello, ${p.label}!`;
-  $("spotLine").textContent = p.line;
-  $("spotInterests").innerHTML = p.interests.map(i => `<span>${esc(i)}</span>`).join("");
-
   const img = $("spotImg"), emo = $("spotEmoji");
-  img.style.display = "";
-  emo.style.display = "none";
+  img.dataset.broken = "0";
   img.alt = `${p.label} illustration`;
   img.src = `/images/${p.image}`;
   emo.textContent = p.emoji;
+
+  $("spotKicker").textContent = p.kicker;
+  updateSpotlightGreeting();
+  $("spotLine").textContent = p.line;
+  $("spotInterests").innerHTML = p.interests.map(i => `<span>${esc(i)}</span>`).join("");
 
   document.querySelectorAll(".persona-btn").forEach(b => b.classList.toggle("active", b.dataset.key === key));
   $("exampleChips").innerHTML = p.examples.map(q => `<button type="button" class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join("");
@@ -386,12 +659,14 @@ function selectPersona(key) {
 
 /* If the persona picture is missing, show a big emoji instead */
 $("spotImg").addEventListener("error", () => {
+  $("spotImg").dataset.broken = "1";
   $("spotImg").style.display = "none";
   $("spotEmoji").style.display = "block";
 });
 
 /* ================= ASK ================= */
 async function ask(question, selectedId = null) {
+  stopGreeting();
   question = question.trim();
   if (!question) { $("question").focus(); return; }
   $("question").value = question;
@@ -490,16 +765,24 @@ function answerHTML(r, label) {
     <div class="point">
       <div class="point-head"><span class="point-num">${i + 1}</span><span class="point-exp">${esc(kp.explanation)}</span>${confidenceBadge(kp.confidence)}</div>
       ${(kp.translated_quote || kp.exact_quote) ? `<div class="quote">“${esc(kp.translated_quote || kp.exact_quote)}”</div>` : ""}
-      <div class="source">Source: <b>${esc(kp.document_name)}</b> · Page <b>${esc(kp.page_number)}</b></div>
+      <div class="source">Source: <b>${esc(kp.document_name)}</b> · Page <b>${esc(kp.page_number)}</b> <a class="source-link" href="/data/${encodeURIComponent(kp.document_name)}#page=${esc(kp.page_number)}" target="_blank" rel="noopener">View source page ↗</a></div>
     </div>`).join("");
-  const wtmTitle = r.language === "kn" ? "💡 ನಿಮಗಾಗಿ ಇದರ ಅರ್ಥ" : "💡 What this means for you";
+  const wtmTitle = r.language === "kn"
+    ? "💡 ನಿಮಗಾಗಿ ಇದರ ಅರ್ಥ"
+    : (r.language === "hi" ? "💡 आपके लिए इसका अर्थ" : "💡 What this means for you");
   const agentTrace = (r.agent_steps && r.agent_steps.length)
     ? `<div style="margin-bottom:10px;font-size:12.5px;color:var(--accent-dark);background:var(--soft);padding:6px 12px;border-radius:10px;"><b>🤖 Agent Steps:</b> ${r.agent_steps.map(s => esc(s)).join(" → ")}</div>`
     : "";
+  const askedQ = ($("question").value || "").trim();
+  const printMeta = `<div class="print-only-meta"><b>ARTHA-LLM (BudgetForMe)</b> · Persona: <b>${esc(label || r.persona)}</b> · Date: ${esc(new Date().toLocaleString())}${askedQ ? `<br><b>Question:</b> ${esc(askedQ)}` : ""}</div>`;
   return `
+    ${printMeta}
     <div class="summary-head"><span class="badge badge-persona">${esc(label || r.persona)}</span>
       ${r.status === "partial" ? `<span class="badge badge-warn">Partly answered</span>` : `<span class="badge badge-ok">Answered from budget documents</span>`}
-      <button type="button" class="btn-outline" id="listenBtn" style="margin-left:auto;padding:4px 12px;font-size:13px;">🔊 Listen</button>
+      <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn-outline" id="printPdfBtn" onclick="window.print()" style="padding:4px 12px;font-size:13px;">📄 Download PDF</button>
+        <button type="button" class="btn-outline" id="listenBtn" style="padding:4px 12px;font-size:13px;">🔊 Listen</button>
+      </div>
     </div>
     ${maTraceHtml || agentTrace}
     <p class="summary-text">${esc(r.summary)}</p>
@@ -558,9 +841,9 @@ function renderAnswer(data, compare) {
         stopPlayback();
         return;
       }
-      const langCode = lastResponseLang === "kn" ? "kn-IN" : "en-IN";
+      const langCode = lastResponseLang === "kn" ? "kn-IN" : (lastResponseLang === "hi" ? "hi-IN" : "en-IN");
       const voices = window.speechSynthesis.getVoices();
-      const targetPrefix = lastResponseLang === "kn" ? "kn" : "en";
+      const targetPrefix = lastResponseLang === "kn" ? "kn" : (lastResponseLang === "hi" ? "hi" : "en");
       const matchedVoice =
         voices.find(v => v.lang.toLowerCase() === langCode.toLowerCase()) ||
         voices.find(v => v.lang.toLowerCase().startsWith(targetPrefix));
@@ -582,6 +865,7 @@ function renderAnswer(data, compare) {
     };
 
     listenBtn.addEventListener("click", async () => {
+      stopGreeting();
       if (isPlaying || (window._activeAudio && !window._activeAudio.paused) || ("speechSynthesis" in window && window.speechSynthesis.speaking)) {
         stopPlayback();
         return;
@@ -601,7 +885,7 @@ function renderAnswer(data, compare) {
         const res = await fetch("/api/tts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: fullText, language: lastResponseLang })
+          body: JSON.stringify({ text: fullText, language: lastResponseLang, gender: (PERSONAS[current] && PERSONAS[current].gender) || "female" })
         });
         if (!res.ok) throw new Error("TTS HTTP " + res.status);
         const blob = await res.blob();
@@ -687,6 +971,12 @@ document.addEventListener("click", (e) => {
     if (/kannada/i.test(opt)) {
       activeLang = "kn";
       $("langToggleBtn").textContent = "🌐 ಕನ್ನಡ (KN)";
+      updateSpotlightGreeting();
+      ask($("question").value || opt);
+    } else if (/hindi/i.test(opt)) {
+      activeLang = "hi";
+      $("langToggleBtn").textContent = "🌐 हिंदी (HI)";
+      updateSpotlightGreeting();
       ask($("question").value || opt);
     } else {
       ask(opt);
@@ -705,11 +995,18 @@ $("multiAgentToggle").addEventListener("change", () => {
 $("jargonChips").innerHTML = JARGON_TERMS.map(t => `<button type="button" class="chip" data-term="${esc(t)}">${esc(t)}</button>`).join("");
 
 $("langToggleBtn").addEventListener("click", () => {
-  activeLang = activeLang === "en" ? "kn" : "en";
-  $("langToggleBtn").textContent = activeLang === "kn" ? "🌐 ಕನ್ನಡ (KN)" : "🌐 EN / ಕನ್ನಡ";
-  $("question").placeholder = activeLang === "kn"
-    ? "ಕನ್ನಡ ಅಥವಾ ಇಂಗ್ಲಿಷ್‌ನಲ್ಲಿ ಬಜೆಟ್ ಪ್ರಶ್ನೆ ಕೇಳಿ..."
-    : "Type your question in English or ಕನ್ನಡ...";
+  activeLang = activeLang === "en" ? "kn" : (activeLang === "kn" ? "hi" : "en");
+  if (activeLang === "kn") {
+    $("langToggleBtn").textContent = "🌐 ಕನ್ನಡ (KN)";
+    $("question").placeholder = "ಕನ್ನಡ ಅಥವಾ ಇಂಗ್ಲಿಷ್‌ನಲ್ಲಿ ಬಜೆಟ್ ಪ್ರಶ್ನೆ ಕೇಳಿ...";
+  } else if (activeLang === "hi") {
+    $("langToggleBtn").textContent = "🌐 हिंदी (HI)";
+    $("question").placeholder = "हिंदी या अंग्रेजी में बजट प्रश्न पूछें...";
+  } else {
+    $("langToggleBtn").textContent = "🌐 EN / ಕನ್ನಡ / हिंदी";
+    $("question").placeholder = "Type your question in English, ಕನ್ನಡ, or हिंदी...";
+  }
+  updateSpotlightGreeting();
 });
 
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -722,7 +1019,7 @@ if (!SpeechRec) {
   let listening = false;
   $("micBtn").addEventListener("click", () => {
     if (listening) { rec.stop(); return; }
-    rec.lang = activeLang === "kn" ? "kn-IN" : "en-IN";
+    rec.lang = activeLang === "kn" ? "kn-IN" : (activeLang === "hi" ? "hi-IN" : "en-IN");
     listening = true;
     $("micBtn").textContent = "⏺";
     rec.start();
@@ -736,6 +1033,16 @@ if (!SpeechRec) {
   rec.onerror = () => { listening = false; $("micBtn").textContent = "🎤"; };
 }
 
+$("replayGreetBtn").addEventListener("click", () => playTalkingGreeting());
+$("muteGreetBtn").addEventListener("click", () => {
+  greetMuted = !greetMuted;
+  try { localStorage.setItem("artha_greet_muted", greetMuted ? "1" : "0"); } catch (_) {}
+  updateMuteBtn();
+  if (greetMuted) stopGreeting();
+  else playTalkingGreeting();
+});
+
+updateMuteBtn();
 buildPersonaGrid();
 selectPersona("farmer");
 </script>

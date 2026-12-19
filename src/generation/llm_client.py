@@ -28,6 +28,7 @@ DEFAULT_TEMPERATURE = 0.2
 DEFAULT_MAX_TOKENS = 500
 NOT_FOUND_MESSAGE = "Not found in the budget documents"
 NO_MATCH_MESSAGE_KN = "ಕ್ಷಮಿಸಿ, ಇದಕ್ಕಾಗಿ ಬಜೆಟ್ ದಾಖಲೆಗಳಲ್ಲಿ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ. (Sorry I am unable to get the content for this)"
+NO_MATCH_MESSAGE_HI = "क्षमा करें, इसके लिए बजट दस्तावेजों में जानकारी उपलब्ध नहीं है। (Sorry I am unable to get the content for this)"
 
 _KANNADA_RE = re.compile(r"[\u0C80-\u0CFF]")
 _GROQ_RPD_COOLDOWN: dict[str, float] = {}
@@ -35,15 +36,35 @@ _ROMAN_KANNADA_RE = re.compile(
     r"\b(?:kannada|dalli|enide|yenide|yava|raitarge|raitha|hegide|hege|beku|maadu|kodu|helu|nanna|namage)\b",
     re.IGNORECASE,
 )
+_DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+_ROMAN_HINDI_RE = re.compile(
+    r"\b(?:hindi|kya|kaise|kitna|kitne|kitni|kisanon|kisano|mahilaon|chhatron|shikshak|majdoor|"
+    r"vyapari|chhoot|yojana|yojanayen|batao|bataiye|humare|hamare|mujhe|milega|milegi|"
+    r"samjhao|samjhaiye|mein|bharat|sarkar|ke liye)\b",
+    re.IGNORECASE,
+)
 
 
 def detect_language(text: str, preferred: str = "auto") -> str:
-    """Detect Kannada script/Romanized Kannada automatically or use `preferred` ('en' or 'kn')."""
+    """Detect Kannada or Hindi (native script or Romanized) or use `preferred` ('en', 'kn', 'hi')."""
     if _KANNADA_RE.search(text or "") or _ROMAN_KANNADA_RE.search(text or ""):
         return "kn"
-    if preferred in {"en", "kn"}:
+    if _DEVANAGARI_RE.search(text or "") or _ROMAN_HINDI_RE.search(text or ""):
+        return "hi"
+    if preferred in {"en", "kn", "hi"}:
         return preferred
     return "en"
+
+
+def needs_english_translation(text: str) -> bool:
+    """Return True if `text` contains Kannada or Hindi script/Romanized words."""
+    t = text or ""
+    return bool(
+        _KANNADA_RE.search(t)
+        or _ROMAN_KANNADA_RE.search(t)
+        or _DEVANAGARI_RE.search(t)
+        or _ROMAN_HINDI_RE.search(t)
+    )
 
 
 def _translate_to_english(text: str, config: dict[str, Any], client: Groq | None = None) -> str:
@@ -259,13 +280,16 @@ def _call_gemini_fallback(
     raise RuntimeError(f"Gemini fallback failed: {last_gem_exc}")
 
 
-def _translate_to_kannada(text: str, config: dict[str, Any], client: Groq | None = None) -> str:
-    """Translate a short UI/guardrail string into simple Kannada."""
+def _translate_to_target(text: str, lang: str, config: dict[str, Any], client: Groq | None = None) -> str:
+    """Translate a short UI/guardrail string into simple Kannada ('kn') or Hindi ('hi')."""
+    if lang not in {"kn", "hi"} or not text:
+        return text
+    lang_label = "Kannada (ಕನ್ನಡ)" if lang == "kn" else "Hindi (हिंदी, Devanagari script)"
     try:
         messages = [
             {
                 "role": "system",
-                "content": "Translate the text into simple, natural Kannada (ಕನ್ನಡ). Output ONLY the Kannada translation.",
+                "content": f"Translate the text into simple, natural {lang_label}. Output ONLY the translation.",
             },
             {"role": "user", "content": text},
         ]
@@ -273,6 +297,47 @@ def _translate_to_kannada(text: str, config: dict[str, Any], client: Groq | None
         return translated.strip() or text
     except Exception:
         return text
+
+
+def _translate_to_kannada(text: str, config: dict[str, Any], client: Groq | None = None) -> str:
+    """Translate a short UI/guardrail string into simple Kannada."""
+    return _translate_to_target(text, "kn", config, client)
+
+
+def _translate_to_hindi(text: str, config: dict[str, Any], client: Groq | None = None) -> str:
+    """Translate a short UI/guardrail string into simple Hindi."""
+    return _translate_to_target(text, "hi", config, client)
+
+
+def _no_match_for_lang(lang: str) -> str:
+    if lang == "kn":
+        return NO_MATCH_MESSAGE_KN
+    if lang == "hi":
+        return NO_MATCH_MESSAGE_HI
+    return NO_MATCH_MESSAGE
+
+
+def _localize_verified_response(
+    verified: dict[str, Any],
+    resp_lang: str,
+    config: dict[str, Any],
+    client: Groq | None = None,
+) -> dict[str, Any]:
+    """Ensure summary, explanations, and translated quotes are in `resp_lang` ('kn' or 'hi')."""
+    if resp_lang not in {"kn", "hi"}:
+        return verified
+    script_re = _KANNADA_RE if resp_lang == "kn" else _DEVANAGARI_RE
+    for field in ("summary", "what_this_means_for_you", "missing_part"):
+        val = verified.get(field)
+        if val and not script_re.search(val):
+            verified[field] = _translate_to_target(val, resp_lang, config, client)
+    for kp in verified.get("key_points", []):
+        if kp.get("explanation") and not script_re.search(kp["explanation"]):
+            kp["explanation"] = _translate_to_target(kp["explanation"], resp_lang, config, client)
+        tq = kp.get("translated_quote", "")
+        if not script_re.search(tq):
+            kp["translated_quote"] = _translate_to_target(kp.get("exact_quote", tq), resp_lang, config, client)
+    return verified
 
 
 def generate_answer(
@@ -289,10 +354,10 @@ def generate_answer(
     config = get_llm_config()
     guard = check_input(query)
     if not guard.allowed:
-        msg = _translate_to_kannada(guard.message, config, client) if resp_lang == "kn" else guard.message
+        msg = _translate_to_target(guard.message, resp_lang, config, client) if resp_lang in {"kn", "hi"} else guard.message
         suggestions = (
-            [_translate_to_kannada(q, config, client) for q in profile.suggested_questions]
-            if resp_lang == "kn"
+            [_translate_to_target(q, resp_lang, config, client) for q in profile.suggested_questions]
+            if resp_lang in {"kn", "hi"}
             else list(profile.suggested_questions)
         )
         return {
@@ -310,17 +375,13 @@ def generate_answer(
             "retrieved_hits": [],
         }
 
-    search_query = (
-        _translate_to_english(query, config, client)
-        if (_KANNADA_RE.search(query) or _ROMAN_KANNADA_RE.search(query))
-        else query
-    )
+    search_query = _translate_to_english(query, config, client) if needs_english_translation(query) else query
     retrieval = retrieve(query=search_query, persona=profile.name, mode=mode, top_k=top_k)
 
     if retrieval["status"] == "no_match":
         suggestions = (
-            [_translate_to_kannada(q, config, client) for q in retrieval["suggested_questions"]]
-            if resp_lang == "kn"
+            [_translate_to_target(q, resp_lang, config, client) for q in retrieval["suggested_questions"]]
+            if resp_lang in {"kn", "hi"}
             else retrieval["suggested_questions"]
         )
         return {
@@ -329,7 +390,7 @@ def generate_answer(
             "persona": retrieval["persona"],
             "language": resp_lang,
             "model_used": None,
-            "summary": NO_MATCH_MESSAGE_KN if resp_lang == "kn" else NO_MATCH_MESSAGE,
+            "summary": _no_match_for_lang(resp_lang),
             "key_points": [],
             "missing_part": None,
             "what_this_means_for_you": None,
@@ -361,27 +422,14 @@ def generate_answer(
         "retrieved_hits": retrieval["hits"],
     }
     verified = verify_output(raw_response)
-    if resp_lang == "kn":
-        if verified.get("summary") and not _KANNADA_RE.search(verified["summary"]):
-            verified["summary"] = _translate_to_kannada(verified["summary"], config, client)
-        if verified.get("what_this_means_for_you") and not _KANNADA_RE.search(verified["what_this_means_for_you"]):
-            verified["what_this_means_for_you"] = _translate_to_kannada(verified["what_this_means_for_you"], config, client)
-        if verified.get("missing_part") and not _KANNADA_RE.search(verified["missing_part"]):
-            verified["missing_part"] = _translate_to_kannada(verified["missing_part"], config, client)
-        for kp in verified.get("key_points", []):
-            if kp.get("explanation") and not _KANNADA_RE.search(kp["explanation"]):
-                kp["explanation"] = _translate_to_kannada(kp["explanation"], config, client)
-            tq = kp.get("translated_quote", "")
-            if not _KANNADA_RE.search(tq):
-                kp["translated_quote"] = _translate_to_kannada(kp.get("exact_quote", tq), config, client)
-    return verified
+    return _localize_verified_response(verified, resp_lang, config, client)
 
 
 def explain_jargon(term: str, client: Groq | None = None, language: str = "auto") -> dict[str, Any]:
     """Explain a Union Budget term grounded in retrieved ChromaDB chunks."""
     resp_lang = detect_language(term, language)
     config = get_llm_config()
-    search_term = _translate_to_english(term, config, client) if _KANNADA_RE.search(term) else term
+    search_term = _translate_to_english(term, config, client) if needs_english_translation(term) else term
     retrieval = retrieve(
         query=search_term,
         persona="Salaried Employee",

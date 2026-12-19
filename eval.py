@@ -1,4 +1,4 @@
-"""Evaluate Conventional RAG vs. Persona-Aware RAG retrieval on 20 test questions (no LLM calls)."""
+"""Evaluate Conventional RAG vs. Persona-Aware RAG retrieval across all 9 personas + Multi-Agent Mode."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ OFF_TOPIC_QUESTIONS: list[tuple[str, str]] = [
 
 
 def build_test_questions() -> list[tuple[str, str]]:
-    """Build the 20 test questions: 3 per persona (18) + 2 off-topic (Farmer)."""
+    """Build test questions: 3 per persona (27 across 9 personas) + 2 off-topic (Farmer)."""
     questions: list[tuple[str, str]] = []
     for profile in PERSONAS.values():
         for q in profile.suggested_questions:
@@ -80,7 +80,7 @@ def evaluate() -> None:
 
     # Print summary comparison table
     total_q = len(questions)
-    print("\n=== Retrieval Evaluation Summary (20 Questions, No LLM) ===")
+    print(f"\n=== Retrieval Evaluation Summary ({total_q} Questions, No LLM) ===")
     print(f"{'Metric':<38} | {'Conventional RAG':<18} | {'Persona-Aware RAG':<18}")
     print("-" * 80)
     conv_m = stats["conventional"]["matches"]
@@ -97,11 +97,11 @@ def evaluate() -> None:
 
     # Print per-question breakdown
     print("\n=== Per-Question Results ===")
-    print(f"{'#':<3} | {'Persona':<18} | {'Conv Best':<10} | {'Conv Match':<10} | {'Pers Best':<10} | {'Pers Match':<10} | Question")
-    print("-" * 120)
+    print(f"{'#':<3} | {'Persona':<28} | {'Conv Best':<10} | {'Conv Match':<10} | {'Pers Best':<10} | {'Pers Match':<10} | Question")
+    print("-" * 130)
     for r in per_question_rows:
         print(
-            f"{r['idx']:<3} | {r['persona']:<18} | "
+            f"{r['idx']:<3} | {r['persona']:<28} | "
             f"{r['conventional_best']:<10.4f} | {str(r['conventional_matched']):<10} | "
             f"{r['persona_aware_best']:<10.4f} | {str(r['persona_aware_matched']):<10} | "
             f"{r['query']}"

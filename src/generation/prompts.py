@@ -55,6 +55,13 @@ def build_system_prompt(persona: str, response_language: str = "en") -> str:
             'Keep "document_name", "page_number", "confidence" ("Supported" or "Partly supported"), '
             'and "exact_quote" in their exact original English from the chunk.'
         )
+    elif response_language == "hi":
+        language_instruction = (
+            'Write "summary", each key point\'s "explanation", "translated_quote", "missing_part", and '
+            '"what_this_means_for_you" in simple, natural HINDI (हिंदी, Devanagari script). '
+            'Keep "document_name", "page_number", "confidence" ("Supported" or "Partly supported"), '
+            'and "exact_quote" in their exact original English from the chunk.'
+        )
     else:
         language_instruction = "Write the response in clear, simple English."
     return SYSTEM_PROMPT_TEMPLATE.format(
@@ -91,11 +98,12 @@ def build_user_prompt(query: str, persona: str, hits: list[dict[str, Any]]) -> s
 def build_jargon_prompt(term: str, hits: list[dict[str, Any]], response_language: str = "en") -> str:
     """Build a prompt to explain a Union Budget term strictly from retrieved chunks."""
     context = format_chunks_context(hits)
-    lang_note = (
-        "Write the explanation in simple KANNADA (ಕನ್ನಡ) script, keeping the document_name and page_number in English."
-        if response_language == "kn"
-        else "Write the explanation in simple English."
-    )
+    if response_language == "kn":
+        lang_note = "Write the explanation in simple KANNADA (ಕನ್ನಡ) script, keeping the document_name and page_number in English."
+    elif response_language == "hi":
+        lang_note = "Write the explanation in simple HINDI (हिंदी, Devanagari script), keeping the document_name and page_number in English."
+    else:
+        lang_note = "Write the explanation in simple English."
     return (
         f"Explain the Union Budget term '{term}' in 2-3 simple sentences using ONLY "
         f"the retrieved chunks below. {lang_note} Include document_name and page_number.\n\n{context}"

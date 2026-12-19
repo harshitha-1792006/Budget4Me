@@ -9,13 +9,14 @@ from typing import Any
 from groq import Groq
 
 from src.generation.llm_client import (
-    _KANNADA_RE,
-    _ROMAN_KANNADA_RE,
+    _localize_verified_response,
+    _no_match_for_lang,
     _parse_json_response,
     _translate_to_english,
-    _translate_to_kannada,
+    _translate_to_target,
     detect_language,
     get_llm_config,
+    needs_english_translation,
 )
 from src.generation.prompts import build_system_prompt, format_chunks_context
 from src.guardrails.input_guard import check_input
@@ -182,10 +183,10 @@ def run_budget_agent(
     guard = check_input(query)
     if not guard.allowed:
         agent_steps.append(f"input_guard(blocked:{guard.reason})")
-        msg = _translate_to_kannada(guard.message, config, client) if resp_lang == "kn" else guard.message
+        msg = _translate_to_target(guard.message, resp_lang, config, client) if resp_lang in {"kn", "hi"} else guard.message
         suggestions = (
-            [_translate_to_kannada(q, config, client) for q in profile.suggested_questions]
-            if resp_lang == "kn"
+            [_translate_to_target(q, resp_lang, config, client) for q in profile.suggested_questions]
+            if resp_lang in {"kn", "hi"}
             else list(profile.suggested_questions)
         )
         return {
@@ -210,11 +211,7 @@ def run_budget_agent(
         raise RuntimeError("GROQ_API_KEY is not configured in .env.")
 
     groq_client = client or Groq(api_key=api_key)
-    search_query = (
-        _translate_to_english(query, config, client)
-        if (_KANNADA_RE.search(query) or _ROMAN_KANNADA_RE.search(query))
-        else query
-    )
+    search_query = _translate_to_english(query, config, client) if needs_english_translation(query) else query
 
     system_prompt = (
         build_system_prompt(profile.name, response_language=resp_lang)
@@ -298,8 +295,8 @@ def run_budget_agent(
     if not dedup_hits:
         agent_steps.append("output_guard(no_match)")
         suggestions = (
-            [_translate_to_kannada(q, config, client) for q in profile.suggested_questions]
-            if resp_lang == "kn"
+            [_translate_to_target(q, resp_lang, config, client) for q in profile.suggested_questions]
+            if resp_lang in {"kn", "hi"}
             else list(profile.suggested_questions)
         )
         return {
@@ -308,7 +305,7 @@ def run_budget_agent(
             "persona": profile.name,
             "language": resp_lang,
             "model_used": model_used,
-            "summary": NO_MATCH_MESSAGE_KN if resp_lang == "kn" else NO_MATCH_MESSAGE,
+            "summary": _no_match_for_lang(resp_lang),
             "key_points": [],
             "missing_part": None,
             "what_this_means_for_you": None,
@@ -341,18 +338,7 @@ def run_budget_agent(
         "suggested_questions": [],
         "retrieved_hits": dedup_hits,
     }
-    verified = verify_output(raw_response)
-    if resp_lang == "kn":
-        if verified.get("summary") and not _KANNADA_RE.search(verified["summary"]):
-            verified["summary"] = _translate_to_kannada(verified["summary"], config, client)
-        if verified.get("what_this_means_for_you") and not _KANNADA_RE.search(verified["what_this_means_for_you"]):
-            verified["what_this_means_for_you"] = _translate_to_kannada(verified["what_this_means_for_you"], config, client)
-        for kp in verified.get("key_points", []):
-            if kp.get("explanation") and not _KANNADA_RE.search(kp["explanation"]):
-                kp["explanation"] = _translate_to_kannada(kp["explanation"], config, client)
-            tq = kp.get("translated_quote", "")
-            if not _KANNADA_RE.search(tq):
-                kp["translated_quote"] = _translate_to_kannada(kp.get("exact_quote", tq), config, client)
+    verified = _localize_verified_response(verify_output(raw_response), resp_lang, config, client)
 
     agent_steps.append(f"output_guard(verified={len(verified.get('key_points', []))})")
     verified["agent_steps"] = agent_steps
